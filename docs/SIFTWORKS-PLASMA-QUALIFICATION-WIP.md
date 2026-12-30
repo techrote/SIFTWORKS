@@ -71,3 +71,38 @@ Engine integration proposal (not applied): add `siftworks-plasma-resume-check` f
 ### Stage C acceptance design, pending canonical damage storage
 
 Use small numerical columns containing SiC with independently authored local damage bins and clearly distinguish buried damaged cells below sound surface cells. Use the actual new damage storage once available, not a duplicate QA simulation. One deterministic single-column direct transport fixture should remove exposed damage, reveal a differently binned buried cell only after exposure, and verify a sound-material sibling at identical geometry is not silently assigned damage from profile intensity. A matched comparison across identical starting multi-column coupons should terminate at the same **accepted material removal**, not the same elapsed ticks, and report residual damage, actual depth histogram, stable per-cell identity, surface height spread and emitted/accepted stock independently. Include zero-source, inaccessible/covered damage, legacy no-damage import, and save/reopen between exposures; assert occupied cell decreases and stored damage state change separately. The acceptance threshold should be testable only after explicit model/storage semantics are agreed and must not imply real polish rate, measured roughness, or actual material chemistry. Do not mark Stage C complete from the current process-only scaffolding.
+
+## 2026-12-30 22:34 UTC — independent cross-stage boundaries and diagnostic semantics
+
+Qualified exact draft base `3e55e6a979118f068c9f875da62c922afa617bba`. Local compiled source Git blobs match that remote ref: model implementation `9835339fe592a3063700f7f369daf2bd006e1faf`, model header `83f2f8cbea9bfc53de3f68199baf23dcc66cd7bd`, cyclic phase implementation `d973b333b983fca7c9c895bd31035cedba1f4bc1`, phase header `2a84ff606a7369427d44ae3d1383e111cdb3d007`, polish law `da737b00e6a66e6fcd35f907ccb644fb35085668`, silicon fixture `c29f1b0388074f265c05eccef530fdbbcf78f75b`. This lane owns `plasma/qa/cross_stage.cpp` and this journal only; no process/model/app changes or duplicated full Stage D sweep.
+
+**17/17 independent assertions PASS**, Windows x64 DevRig native CPU, MSVC 19.44.35228.0 Release, C++20 /W4 /WX. No GPU, foreground, interactive app, calibrated prediction or physical equipment claim.
+
+- A single remaining film packet advances exactly one emitting Coat tick, and a single remaining etch packet advances exactly one emitting Clear tick. With exhausted etch stock the subsequent Remove does not increment completed cycles. A saved exhausted-boundary state continues byte-for-byte identically. This is a duration/packet emission convention, not success by actual accepted material change; the UI should show phase, actual accepted change and remaining packet inventory separately.
+- A minimum nonzero activity of 1 in the existing numerical model emits one Coat packet (rounded), and phase/history agree. Do not mislabel this as source off or a physical dose.
+- Stage C/D shared storage: a literal one-column SiC specimen with severities 255 then 127 accepted a single Film cell. A selective-polish packet was blocked by that coating. Canonical v2 material state, damage and selective profile history roundtripped exactly. Actual directional film clearing removed only Film, then a deterministic selective witness removed the exposed 255 cell and preserved the deeper 127 cell. Uninterrupted/restored full Lab bytes agree, with independent one-Film added/removed and one-SiC removed ledgers. Diagnostics report 127 residual severity and original-top-relative bin 1–2. This is a synthetic cross-operation geometry witness, not an assertion that users can yet select Stage D in the current app.
+- A tiny two-column specimen became flat by coarse Film deposition alone, from non-mask top range 1 to 0, while original damage severity remained exactly unchanged and SiC removal was zero. Therefore **surface range is the outermost non-mask material top range, including films**, not a SiC-specific surface roughness measurement. In all future shared workflows label it accordingly, and add a separate SiC/top-of-selected-layer metric if needed. Existing damage-depth bins refer to original local non-mask top, not remaining distance from the evolving surface. Film side/floor adjacency can overlap for corner cells; they are not mutually exclusive inventories.
+
+### Integration warning: independent checkpoint validity is not shared session consistency
+
+A syntactically valid cursor claiming completedCycles=1 / Coat is accepted by the standalone loader alongside the independently valid exhausted Remove snapshot with completedCycles=0. This is not a defect in the intentionally separate cursor serializer; it is a boundary the forthcoming session-envelope integration must address. Binding the saved phase state to the relevant actual process history (including emissions, zero-stock waits, mode breaks and pending control changes), or treating the whole paired snapshot as an authenticated/coherent record under an explicit trust contract, is distinct from validating each member. Do not derive completed cycles from elapsed Lab tick alone (nonemitting attempts still add history). Test a mismatch at a phase boundary after integration, and preserve exact continuation on genuine save/reopen. A mode change or smaller phase duration must not leave a stale invalid phaseTick. Keep normalized illustrative controls, no real machine instructions.
+
+### Reproduce and register
+
+```sh
+g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -I plasma \\
+    plasma/qa/cross_stage.cpp plasma/model/lab.cpp \\
+    plasma/processes/drie.cpp plasma/processes/ppde.cpp \\
+    plasma/examples/silicon_trench.cpp -o /tmp/sift-cross-stage
+/tmp/sift-cross-stage
+```
+
+The separate Windows CPU target compiled that same source set. Proposed Engine-owned integration, not applied here:
+
+```cmake
+add_executable(siftworks-plasma-cross-stage-check qa/cross_stage.cpp)
+target_link_libraries(siftworks-plasma-cross-stage-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-cross-stage COMMAND siftworks-plasma-cross-stage-check)
+```
+
+Next QA: the actual integrated Stage D app/session wrapper and phase boundary display, then independent normal-window interaction if authorized and appropriately scheduled; current native CPU test establishes only the cross-stage numerical witness.
