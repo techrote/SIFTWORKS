@@ -1,0 +1,15 @@
+# SIFTWORKS — three-lane scheduagent execution
+
+Owner authorized three hourly development lanes on 30 December 2026. This supersedes the older guide's paused status and single-worker default only. The scope, stages A–I, references and acceptance criteria in the Plasma Epic remain authoritative. Keep the original granular factory and editor available.
+
+| Lane | Owns | First meaningful work |
+|---|---|---|
+| Engine and integration | model, host reference, app shell, CMake integration, shared interface and canonical roadmap | Stage A deterministic mutable masked specimen/geometry with finite ledger, actual directional change, reset and real native UI |
+| Process laboratory | processes, examples, tool profiles and process-specific tests | In parallel, independently testable qualitative Oxford-inspired source/transport/surface laws and compound specimen fixtures; agree interface with Engine, then implement B–G in dependency order |
+| Qualification and exploration | independent tests, diagnostic/benchmark tools, evidence and usability findings | Stage A negative controls, invariants, uncertainty/units, accessibility and reproducible comparison protocol; then qualify each new mode on actual state; pursue measured scaling and H–I |
+
+Each wake checks live draft #1, its roadmap and the other lanes' latest checkpoints, then delegates one focused actual internal subagent; no overlapping worker in the same lane. Lead coordinates interface changes and commits. Use lean isolated workspaces. Distinct file ownership; process and qualification lanes implement against an agreed interface and may work on stand-alone numerical references or fixtures before it lands. No speculative duplicate engines. Each worker returns a scoped source/test patch, exact base, affected paths, results and next dependency to the root integration owner. Root publishes normal fast-forward commits to the single existing cumulative draft, reapplying nonconflicting patches to the latest head and checking interface compatibility. Never overwrite another lane's changes. Keep lane-specific dated journals (engine/process/qualification) and one canonical roadmap owned by Engine. Any real unresolved overlapping edit is handed back to the lead, not discarded.
+
+CPU/source development can proceed concurrently. DevRig only for actual Windows/GPU qualification; shared GPU lease for native tests, not for ordinary CPU work. No foreground takeover, Main execution, large duplicate checkout, paid usage, or real equipment connection. The lab uses normalized virtual process behavior, not a calibrated production recipe. Preserve source and applicable notices. Distinguish qualitative, synthetic, native, and measured claims. No merge/Ready/release/deploy; deliver private portable evaluator once qualified.
+
+Report meaningful milestones or a real blocker in the owner chat; otherwise keep activity and lane journals current. Continue through the actual A–I requirements; each lane stops when its remaining scope is complete or on owner instruction, with the integration lead responsible for the assembled evaluator and overall closure.
