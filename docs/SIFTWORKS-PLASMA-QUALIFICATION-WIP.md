@@ -48,3 +48,26 @@ add_test(NAME siftworks-plasma-sequential-access COMMAND siftworks-plasma-sequen
 ```
 
 Use the same actual shared model on Linux and Windows. Subsequent QA should qualify process-specific state and observables against the integrated native UI, with exact version and direct actions, not repeat already-covered broad mode comparisons.
+
+## 2026-12-30 21:34 UTC — independent pending-mode resume and integrity follow-up
+
+Exact base `5cc244129a2444d635976cc27a64f4e5936da7de`. Model implementation blob `85fcd7b0ff2ca0b0dd85f0dd9d150b6680a0b93d`, session adapter `052ba38f5d6ae214affd86dd11b5d5afb473e672`, etch modes `b51b79ed0b78011a1c17fcf90c2daebc95e532e1`. Independent QA source `plasma/qa/session_resume.cpp` uses the existing public session API and separate raw Lab with deliberately literal numerical profiles. No engine, process, app or legacy changes.
+
+All **16/16 fresh assertions passed**, optimized GCC 14.2 C++20 warnings-as-errors Cloud CPU. The distinct gap addressed is a save while a newly selected tool is *pending* and has never executed, rather than a save of the last-executed mode. From one intact mesa: ICP first (90 packets), RIE (90), select PE with changed knobs but don't step, save, reopen, run PE (72), return ICP (90), return RIE (90). Literal explicit effective profiles are provided to an independent raw Lab; full serialized Lab bytes, history controls and actual profile agree at each step, not merely aggregate count. Uninterrupted PE and restored PE also match the entire wrapper. Exact prior ICP/RIE/PE knob selections survive switching. A valid-range edited active wrapper knob contradicting embedded Lab controls is rejected. An actual legacy raw Deposit snapshot after the named etches reopens as explicit ReferenceDeposit and the next film action is identical to uninterrupted state. A legacy zero-emission history with changed RNG is rejected through the Session loader.
+
+The historical Session witness was also recompiled with all **23/23 assertions passing**, and prior sequential QA with **12/12**. Thus this supersedes the previous reported zero-history identical-inventory relocation gap: both zero-history and all-zero-accepted history relocation now reject in the current draft. General replay authentication remains outside documented aggregate validation. Native interactive input and GPU were not exercised in this lane; Stage C selective runtime is not qualified.
+
+Reproduce from repository root:
+
+```sh
+g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -I plasma \
+    plasma/qa/session_resume.cpp plasma/model/lab.cpp \
+    plasma/processes/etch_modes.cpp plasma/examples/mesa_fixture.cpp -o /tmp/sift-resume
+/tmp/sift-resume
+```
+
+Engine integration proposal (not applied): add `siftworks-plasma-resume-check` from `qa/session_resume.cpp`, link `siftworks-plasma-processes`, register CTest `siftworks-plasma-resume`. Distinct from the existing session witness; if future schema changes, preserve the pending-mode semantics of this test rather than freezing wrapper format.
+
+### Stage C acceptance design, pending canonical damage storage
+
+Use small numerical columns containing SiC with independently authored local damage bins and clearly distinguish buried damaged cells below sound surface cells. Use the actual new damage storage once available, not a duplicate QA simulation. One deterministic single-column direct transport fixture should remove exposed damage, reveal a differently binned buried cell only after exposure, and verify a sound-material sibling at identical geometry is not silently assigned damage from profile intensity. A matched comparison across identical starting multi-column coupons should terminate at the same **accepted material removal**, not the same elapsed ticks, and report residual damage, actual depth histogram, stable per-cell identity, surface height spread and emitted/accepted stock independently. Include zero-source, inaccessible/covered damage, legacy no-damage import, and save/reopen between exposures; assert occupied cell decreases and stored damage state change separately. The acceptance threshold should be testable only after explicit model/storage semantics are agreed and must not imply real polish rate, measured roughness, or actual material chemistry. Do not mark Stage C complete from the current process-only scaffolding.
