@@ -96,6 +96,18 @@ int main() {
     require(sift::fineRadius*2<sift::barPitch-2*sift::barRadius&&sift::coarseRadius*2>sift::barPitch-2*sift::barRadius,"physical slit dimension between diameters");
     for(unsigned i=0;i<screen.stock[0]+screen.stock[1];++i)
         require(screen.scene.pos[i].w==(i<screen.stock[0]?sift::fineRadius:sift::coarseRadius),"actual native radii stored in stock");
+    sift::Actuators drive; sift::Targets driveTarget;
+    driveTarget.shaker=2;
+    bool displaced=false;
+    for(int i=0;i<60;++i){
+        drive.advance(driveTarget,params,1.f/60.f,false,true);
+        displaced |= std::abs(params.grips[2].center.x)>.01f;
+        require(std::abs(params.grips[2].center.x)<=.021f && std::abs(params.grips[2].center.y-sift::screenY)<=.017f,"bounded real rack translation");
+    }
+    require(displaced&&drive.shakeStrength==2.f&&params.grips[0].center.y==sift::gateY,"boost moves screening hardware only");
+    driveTarget.angle=-sift::screenTilt;
+    for(int i=0;i<60;++i)drive.advance(driveTarget,params,1.f/60.f,false,true);
+    require(drive.shakeStrength==0&&params.grips[2].center.x==0&&params.grips[2].center.y==sift::screenY,"dump overrides shake with neutral ramp");
     run.reset({50,1},false,true);run.target.gate={1,1};run.step(params,.1f);
     std::vector<ParticleSample> sorted;
     for(unsigned i=1;i<=50;++i)sorted.push_back(grain(i,0,i<=2?.8f:-.2f));

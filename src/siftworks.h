@@ -32,10 +32,12 @@ constexpr Rect retained{-.34f, .34f, 1.16f, 1.54f, -.355f, .355f};
 struct Targets {
     std::array<float, 2> gate{};
     float angle = 0;
+    unsigned shaker = 0; // 0 off, 1 gentle, 2 boosted cleanout
     std::array<float, 2> discharge{};
 };
 struct Actuators {
     Targets at{};
+    float shakePhase=0.f, shakeStrength=0.f;
     static float travel(float value, float target, float limit) {
         return value + std::clamp(target - value, -limit, limit);
     }
@@ -47,6 +49,15 @@ struct Actuators {
         }
         at.angle = travel(at.angle, std::clamp(request.angle, sieve?-screenTilt:-tilt, sieve?.12f:tilt), dt * 1.75f);
         p.grips[2] = {{0, sieve?screenY:chuteY, 0}, {0, 0, std::sin(at.angle * .5f), std::cos(at.angle * .5f)}};
+        // Physical eccentric drive: all pinned rack spheres follow this grip.
+        // Ramp in/out so starting/stopping does not teleport a loaded screen.
+        if(sieve){
+            at.shaker=request.angle<-.02f?0:std::min(request.shaker,2u);
+            shakeStrength=travel(shakeStrength,float(at.shaker),dt*3.f);
+            shakePhase=std::fmod(shakePhase+dt*6.2831853f*4.f,6.2831853f);
+            p.grips[2].center.x+=.010f*shakeStrength*std::sin(shakePhase);
+            p.grips[2].center.y+=.008f*shakeStrength*std::cos(shakePhase);
+        }
         p.gripCount = 3;
         if(transfer) {
             for(int i=0;i<3;++i) p.grips[i].center.y+=bufferHeight;
