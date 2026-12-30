@@ -176,6 +176,9 @@ bool Lab::balanced()const{
        ledger_.escaped>maxStock*2||ledger_.blocked>maxStock*2||ledger_.rejected>maxStock*2||
        ledger_.removed[id(Material::Empty)]||ledger_.added[id(Material::Empty)]||
        ledger_.removed[id(Material::Mask)]||ledger_.added[id(Material::Mask)])return false;
+    // Aggregate inventory alone cannot justify relocated cells when no operation accepted.
+    if(!ledger_.acceptedEtch&&!ledger_.acceptedFilm&&reference_.cells!=current_.cells)return false;
+    if(!ledger_.emittedEtch&&!ledger_.emittedFilm&&rng_!=initialSeed_)return false;
     const auto before=reference_.count(),after=current_.count();
     for(unsigned i=1;i<material_count;i++){
         if(ledger_.removed[i]>maxStock||ledger_.added[i]>maxStock||

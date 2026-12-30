@@ -1,41 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "model/lab.hpp"
+#include "app/session.hpp"
 #include <fstream>
 #include <iostream>
 #include <sstream>
 using namespace sift::plasma;
+using namespace sift::plasma::app;
 namespace {
 void section(const Section& s){
     const char key[]=".#MFSgAS";
     for(int y=0;y<s.height;y++){for(int x=0;x<s.width;x++)std::cout<<key[static_cast<unsigned>(s.at(x,y))];std::cout<<'\n';}
 }
-void status(const Lab& l){auto d=l.diagnostics();auto c=l.controls();auto x=l.ledger();
- std::cout<<"step "<<l.tick()<<" | "<<(c.operation==Operation::Etch?"etch":"deposit")<<" | source/bias/spread "<<c.source<<'/'<<c.bias<<'/'<<c.spread
+void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto c=s.effectiveControls();auto x=l.ledger();auto p=s.profile();
+ std::cout<<l.reference().specimen<<" | "<<shortName(s.mode())<<" | step "<<l.tick()
+    <<" | source/bias/spread "<<c.source<<'/'<<c.bias<<'/'<<c.spread<<" | direct "<<p.directFraction
     <<" | remaining etch/film "<<l.etchRemaining()<<'/'<<l.filmRemaining()<<" | etched "<<x.acceptedEtch<<" | film added "<<x.acceptedFilm
     <<" | lost/blocked/rejected "<<x.escaped<<'/'<<x.blocked<<'/'<<x.rejected<<" | max top recess/growth "<<d.maxNetRecess<<'/'<<d.maxNetGrowth
     <<" | balanced "<<l.balanced()<<"\n";
 }
 }
 int main(){
-    Lab l;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
-    <<"commands: run N | step | source N | bias N | spread N | etch | deposit | section | reference | save PATH | load PATH | reset | quit\n";
-    status(l);std::string line;
+    Session s;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
+    <<"commands: icp | rie | pe | etch | deposit | inp | mesa | sealed (fresh trial) | mask COLUMN (fresh mesa)"
+    <<" | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
-        std::istringstream in(line);std::string cmd;in>>cmd;auto c=l.controls();
+        std::istringstream in(line);std::string cmd;in>>cmd;
         try{
             if(cmd=="quit")break;
-            if(cmd=="run"){unsigned n;if(!(in>>n)||n>1000)throw std::runtime_error("enter 0..1000 steps");for(unsigned i=0;i<n;i++)l.step();}
-            else if(cmd=="step")l.step();
-            else if(cmd=="etch"||cmd=="deposit"){c.operation=cmd=="etch"?Operation::Etch:Operation::Deposit;l.setControls(c);}
+            if(cmd=="run"){unsigned n;if(!(in>>n)||n>1000)throw std::runtime_error("enter 0..1000 steps");for(unsigned i=0;i<n;i++)s.step();}
+            else if(cmd=="step")s.step();
+            else if(cmd=="icp")s.select(Mode::CobraICP);else if(cmd=="rie")s.select(Mode::CapacitiveRIE);else if(cmd=="pe")s.select(Mode::CapacitivePE);
+            else if(cmd=="etch")s.select(Mode::ReferenceEtch);else if(cmd=="deposit")s.select(Mode::ReferenceDeposit);
+            else if(cmd=="inp"||cmd=="mesa"||cmd=="sealed"){if(s.lab().tick()!=0)throw std::runtime_error("save then reset before replacing specimen");s.sample(cmd=="inp"?Sample::InP:cmd=="mesa"?Sample::Mesa:Sample::SealedMesa);}
+            else if(cmd=="mask"){int x;if(!(in>>x)||!s.editMaskColumn(x))throw std::runtime_error("mask edit requires fresh layered specimen and valid column");}
             else if(cmd=="source"||cmd=="bias"||cmd=="spread"){
-                unsigned n;if(!(in>>n)||n>100)throw std::runtime_error("enter 0..100 normalized");
-                if(cmd=="source")c.source=n;else if(cmd=="bias")c.bias=n;else c.spread=n;l.setControls(c);
-            }else if(cmd=="section")section(l.section());else if(cmd=="reference")section(l.reference());
+                unsigned n;if(!(in>>n)||n>100||!s.knob(cmd=="source"?0:cmd=="bias"?1:2,n))throw std::runtime_error("invalid normalized control or unavailable independent bias");
+            }else if(cmd=="section")section(s.lab().section());else if(cmd=="reference")section(s.lab().reference());
             else if(cmd=="save"||cmd=="load"){std::string p;std::getline(in>>std::ws,p);if(p.empty())throw std::runtime_error("enter path");
-                if(cmd=="save"){std::ofstream f(p);l.save(f);}else{std::ifstream f(p);l=Lab::load(f);}}
-            else if(cmd=="reset")l.reset();
+                if(cmd=="save"){std::ofstream f(p);s.save(f);}else{std::ifstream f(p);bool legacy=false;s=Session::load(f,legacy);if(legacy)std::cout<<"Legacy model opened in reference mode; tool identity not stored.\n";}}
+            else if(cmd=="reset")s.reset();
             else if(!cmd.empty())std::cout<<"unknown command\n";
-            status(l);
+            status(s);
         }catch(const std::exception& e){std::cerr<<e.what()<<"\n";}
     }
 }
