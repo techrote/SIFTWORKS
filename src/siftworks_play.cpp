@@ -20,19 +20,19 @@ struct Machine {
     sift::Run run;
     std::vector<ParticleSample> particles;
     unsigned tick = 0;
-    bool paused = true, cutaway = true, staged=false;
+    bool paused = true, cutaway = true, staged=false, sieve=false;
     Machine() { sim.load(room.scene, true); reset(); }
     void reset() {
-        sim.reset(); sift::roomParams(room.scene, params); run.reset(room.stock,staged);
+        sim.reset(); sift::roomParams(room.scene, params); run.reset(room.stock,staged,sieve);
         tick = 0; paused = true; sim.snapshot(particles);
     }
-    void switchRoom(bool next){if(next==staged)return; staged=next;room=staged?sift::transferHall():sift::splitHopper();sim.load(room.scene,true);reset();}
+    void switchRoom(int next){if((sieve?2:staged?1:0)==next)return;staged=next==1;sieve=next==2;room=sieve?sift::screenHouse():staged?sift::transferHall():sift::splitHopper();sim.load(room.scene,true);reset();}
     bool ended() const { return run.phase == sift::Phase::Complete || run.phase == sift::Phase::Failed; }
     void key(WPARAM k) {
         switch (k) {
-        case 'Q': run.target.angle = sift::tilt; break;
+        case 'Q': run.target.angle = sieve?.12f:sift::tilt; break;
         case 'W': run.target.angle = 0; break;
-        case 'E': run.target.angle = -sift::tilt; break;
+        case 'E': run.target.angle = sieve?-sift::screenTilt:-sift::tilt; break;
         case '1': run.target.gate[0] = run.target.gate[0] > .9f ? 0 : 1; break;
         case '2': run.target.gate[1] = run.target.gate[1] > .9f ? 0 : 1; break;
         case '3': run.target.gate[0] = run.target.gate[0] > .1f ? 0 : .40f; break;
@@ -41,6 +41,7 @@ struct Machine {
         case '6': if(staged) run.target.discharge[1]=run.target.discharge[1]>.5f?0:1; break;
         case VK_F1: switchRoom(false);break;
         case VK_F2: switchRoom(true);break;
+        case VK_F3: switchRoom(2);break;
         case VK_SPACE: paused = !paused; break;
         case VK_TAB: cutaway = !cutaway; break;
         case 'R': reset(); break;
@@ -122,7 +123,7 @@ void render(Image& im,const Machine& m) {
     for(float z=-.65f;z<.68f;z+=.17f)im.line(p(-1.43f,0,z),p(1.43f,0,z),RGB(42,53,57));
     constexpr COLORREF stockColors[]={RGB(240,178,59),RGB(92,169,239)};
     for(int i=0;i<2;++i) {
-        auto b=m.staged?sift::finalBins[i]:sift::bins[i];auto color=i?RGB(26,64,94):RGB(86,63,25);
+        auto b=m.sieve?sift::sieveBins[i]:m.staged?sift::finalBins[i]:sift::bins[i];auto color=i?RGB(26,64,94):RGB(86,63,25);
         im.outline({p(b.left,0,b.front),p(b.right,0,b.front),p(b.right,0,b.back),p(b.left,0,b.back)},color,stockColors[i]);
         im.line(p(b.left,.003f,b.front),p(b.right,.003f,b.back),stockColors[i]);
     }
@@ -143,9 +144,9 @@ void render(Image& im,const Machine& m) {
     }
     // Leaders correspond to real receiver footprints and physical gate position; stock colors are semantic.
     for(int i=0;i<2;++i) {
-        const auto b=m.staged?sift::finalBins[i]:sift::bins[i];auto q=p((b.left+b.right)*.5f,b.top+.035f,b.back);
+        const auto b=m.sieve?sift::sieveBins[i]:m.staged?sift::finalBins[i]:sift::bins[i];auto q=p((b.left+b.right)*.5f,b.top+.035f,b.back);
         im.line({q.x,q.y},{q.x,q.y-22},stockColors[i],2);
-        im.text(q.x-42,q.y-41,i?L"EAST BIN":L"WEST BIN",stockColors[i],14,true);
+        im.text(q.x-42,q.y-41,m.sieve?(i?L"REJECT":L"FINES"):(i?L"EAST BIN":L"WEST BIN"),stockColors[i],14,true);
         if(m.staged){
             const auto b=sift::raised(sift::bins[i]);
             auto label=p(i?b.right+.10f:b.left-.10f,b.top+.03f,b.back-.10f);
@@ -153,30 +154,31 @@ void render(Image& im,const Machine& m) {
         }
     }
     im.rect(0,0,w,93,RGB(22,31,36));im.line({0,92},{w,92},RGB(74,94,101));
-    im.text(18,10,m.staged?L"SIFTWORKS  /  TRANSFER HALL":L"SIFTWORKS  /  SPLIT HOPPER",RGB(224,236,237),23,true);
-    im.text(18,39,L"Q / W / E   Tilt west / level / east      1 / 2   Full gate toggle      3 / 4   Meter 40%",RGB(164,188,192),15);
-    im.text(18,63,L"Space Run/pause   Tab View   R Retry   F1 Split Hopper   F2 Transfer Hall   5/6 Discharge",RGB(164,188,192),15);
+    im.text(18,10,m.sieve?L"SIFTWORKS  /  SCREEN HOUSE":m.staged?L"SIFTWORKS  /  TRANSFER HALL":L"SIFTWORKS  /  SPLIT HOPPER",RGB(224,236,237),23,true);
+    im.text(18,39,m.sieve?L"Q Rock / W Screen level / E Dump rejects      1 / 2 Feed      3 / 4 Meter 40%":L"Q / W / E   Tilt west / level / east      1 / 2   Full gate toggle      3 / 4   Meter 40%",RGB(164,188,192),15);
+    im.text(18,63,L"Space Run/pause   Tab View   R Retry   F1 Hopper   F2 Transfer   F3 Screen   5/6 Discharge",RGB(164,188,192),15);
     const int y=h-164;im.rect(0,y,w,164,RGB(22,31,36));im.line({0,y},{w,y},RGB(74,94,101));
     const auto& r=m.run;
     std::wstring phase=r.phase==sift::Phase::Complete?L"ORDER FULFILLED / R TO RETRY":r.phase==sift::Phase::Failed?L"ORDER FAILED / R TO RETRY":
         !r.valid?L"INVALID READBACK":m.paused?L"PAUSED / SET ACTUATORS":r.phase==sift::Phase::Ready?L"READY / CHOOSE CHUTE":L"SORTING LIVE STOCK";
     const auto resultColor=r.phase==sift::Phase::Complete?RGB(101,222,159):r.phase==sift::Phase::Failed||!r.valid?RGB(255,110,90):RGB(233,207,145);
     im.text(18,y+8,phase,resultColor,18,true);
-    im.text(w-232,y+10,L"TIME   "+seconds(std::max(0.f,(m.staged?64.f:sift::roundSeconds)-r.elapsed))+L" REMAIN",RGB(196,218,222),14,true);
+    im.text(w-232,y+10,L"TIME   "+seconds(std::max(0.f,(m.staged||m.sieve?64.f:sift::roundSeconds)-r.elapsed))+L" REMAIN",RGB(196,218,222),14,true);
+    if(m.sieve)im.text(w/2-62,y+12,L"WRONG SIZE <= 2%",RGB(233,207,145),14,true);
     int column=(w-56)/2;
     for(int i=0;i<2;++i) {
         int x=18+i*(column+20);const auto c=r.counts[i];const auto n=r.charge[i];auto color=stockColors[i];
         im.rect(x,y+36,column,111,RGB(32,44,49));
-        im.text(x+10,y+43,i?L"02   COBALT GRIT  ->  EAST":L"01   CITRON SAND  ->  WEST",color,15,true);
+        im.text(x+10,y+43,m.sieve?(i?L"COARSE 46 mm  ->  REJECT":L"FINES 16 mm  ->  UNDER SCREEN"):(i?L"02   COBALT GRIT  ->  EAST":L"01   CITRON SAND  ->  WEST"),color,15,true);
         im.text(x+10,y+65,L"Settled "+std::to_wstring(c.correct)+L" / "+std::to_wstring(n)+L"   (goal "+std::to_wstring(r.quota(i))+L")",RGB(225,234,235),14);
         int bar=column-20;im.rect(x+10,y+86,bar,6,RGB(56,74,80));
         im.rect(x+10,y+86,int(bar*(n?float(c.correct)/n:0)),6,color);
         int goal=x+10+int(bar*.82f);im.line({goal,y+84},{goal,y+94},RGB(235,239,231),2);
-        im.text(x+10,y+98,m.staged?L"Feed "+percent(r.actuators.at.gate[i])+L" Held "+std::to_wstring(c.hopper)+L"  Buffer "+std::to_wstring(c.buffer)+L" + "+std::to_wstring(c.bufferWrong)+L" wrong   Out "+percent(r.actuators.at.discharge[i]):L"Gate "+percent(r.actuators.at.gate[i])+L" / target "+percent(r.target.gate[i])+L"   Held "+std::to_wstring(c.hopper),RGB(176,200,204),14);
-        im.text(x+10,y+121,L"Wrong "+std::to_wstring(c.wrong)+L"   Spill "+std::to_wstring(c.spill)+L"   Moving "+std::to_wstring(c.moving)+(m.staged?L"   Bypass "+std::to_wstring(c.bypass):L""),c.wrong*10u>n?RGB(255,124,100):RGB(176,200,204),14);
+        im.text(x+10,y+98,m.sieve?L"Above rack "+std::to_wstring(c.buffer)+L"   In feed "+std::to_wstring(c.hopper):m.staged?L"Feed "+percent(r.actuators.at.gate[i])+L" Held "+std::to_wstring(c.hopper)+L"  Buffer "+std::to_wstring(c.buffer)+L" + "+std::to_wstring(c.bufferWrong)+L" wrong   Out "+percent(r.actuators.at.discharge[i]):L"Gate "+percent(r.actuators.at.gate[i])+L" / target "+percent(r.target.gate[i])+L"   Held "+std::to_wstring(c.hopper),RGB(176,200,204),14);
+        im.text(x+10,y+121,L"Wrong "+std::to_wstring(c.wrong)+L"   Spill "+std::to_wstring(c.spill)+L"   Moving "+std::to_wstring(c.moving)+(m.staged?L"   Bypass "+std::to_wstring(c.bypass):L""),c.wrong*(m.sieve?50u:10u)>n?RGB(255,124,100):RGB(176,200,204),14);
     }
     const auto tiltName=[](float a){return a>.07f?L"WEST":a<-.07f?L"EAST":L"LEVEL";};
-    im.text(16,102,L"CHUTE "+std::wstring(tiltName(r.actuators.at.angle))+L"  /  TARGET "+tiltName(r.target.angle),RGB(168,207,207),14,true);
+    im.text(16,102,m.sieve?L"SCREEN 22 mm slots  /  "+std::wstring(tiltName(r.actuators.at.angle))+L"  /  TARGET "+tiltName(r.target.angle):L"CHUTE "+std::wstring(tiltName(r.actuators.at.angle))+L"  /  TARGET "+tiltName(r.target.angle),RGB(168,207,207),14,true);
     im.text(w-224,102,m.cutaway?L"CUTAWAY (COLLISIONS INTACT)":L"FULL MACHINE",RGB(137,168,173),13);
 }
 struct Window {
@@ -241,6 +243,33 @@ int transferWitness(){
     out<<"checks "<<buffered<<" "<<independent<<" "<<success<<" "<<reset<<" "<<original<<" "<<restored<<"\n";
     return buffered&&independent&&success&&reset&&original&&restored&&bypass&&failed&&accounting?0:5;
 }
+int sieveWitness(){
+    setFatalQuiet(true);
+    Machine m;m.key(VK_F3);Image im(1280,850);
+    auto capture=[&](const char* path){render(im,m);if(!im.save(path))throw std::runtime_error("Cannot save actual render");};
+    auto frames=[&](unsigned n){for(unsigned i=0;i<n&&!m.ended();++i)m.advance();};
+    std::ofstream out("sieve-witness.txt");bool accounting=true;
+    auto report=[&](const char* key){
+        out<<key<<" t="<<m.tick<<" phase="<<int(m.run.phase)<<" valid="<<m.run.valid<<" bad="<<m.sim.stats().badParticles;
+        for(unsigned i=0;i<2;++i){auto c=m.run.counts[i];accounting&=(c.correct+c.wrong+c.hopper+c.spill+c.moving+c.buffer==m.room.stock[i]);out<<" [rack="<<c.buffer<<" accepted="<<c.correct<<" wrong="<<c.wrong<<" hopper="<<c.hopper<<" moving="<<c.moving<<" spill="<<c.spill<<"]";}
+        out<<"\n";out.flush();
+    };
+    capture("sieve-ready.bmp");m.key(VK_SPACE);frames(48);m.key('1');m.key('2');
+    frames(600);report("screened");capture("sieve-screened.bmp");
+    bool retained=m.run.valid&&m.run.counts[1].buffer>m.room.stock[1]*.7f&&m.run.counts[1].correct==0;
+    m.key('Q');frames(120);m.key('W');frames(180);report("rocked");capture("sieve-rocked.bmp");
+    m.key('E');frames(900);report("dump");capture("sieve-dump.bmp");
+    bool win=m.run.phase==sift::Phase::Complete&&m.run.valid&&!m.sim.stats().badParticles;
+    m.key('R');bool reset=m.paused&&m.tick==0&&m.run.counts[0].hopper==m.room.stock[0]&&m.run.counts[1].hopper==m.room.stock[1];
+    m.key(VK_F1);bool first=!m.staged&&!m.sieve&&m.room.stock[0]==2925;
+    m.key(VK_F2);bool second=m.staged&&m.room.scene.grips.size()==5;
+    m.key(VK_F3);m.key('E');m.key(VK_SPACE);frames(48);m.key('1');m.key('2');frames(1200);
+    report("early dump");capture("sieve-early.bmp");
+    bool contrasted=m.run.valid&&m.run.counts[0].wrong*50>m.room.stock[0]&&!m.ended();
+    frames(3000);report("deadline");capture("sieve-failed.bmp");
+    out<<"checks "<<retained<<" "<<win<<" "<<reset<<" "<<first<<" "<<second<<" "<<contrasted<<" "<<accounting<<" failed="<<(m.run.phase==sift::Phase::Failed)<<"\n";
+    return retained&&win&&reset&&first&&second&&contrasted&&accounting&&m.run.phase==sift::Phase::Failed?0:6;
+}
 int witness(){
     setFatalQuiet(true);
     Machine m; Image im(1280,820);
@@ -266,6 +295,7 @@ int witness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show) try {
+    if(std::wstring(args)==L"--sieve-witness"){try{return sieveWitness();}catch(const std::exception& e){std::ofstream("sieve-error.txt")<<e.what();return 3;}}
     if(std::wstring(args)==L"--transfer-witness"){try{return transferWitness();}catch(const std::exception& e){std::ofstream("transfer-error.txt")<<e.what();return 3;}}
     if(std::wstring(args)==L"--witness"){try{return witness();}catch(const std::exception& e){std::ofstream("sift-view-error.txt")<<e.what();return 3;}}
     Window v;WNDCLASSW cls{};cls.hInstance=inst;cls.lpfnWndProc=proc;cls.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));cls.lpszClassName=L"SiftworksMachine";

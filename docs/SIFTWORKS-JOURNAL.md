@@ -32,6 +32,13 @@
 - First actual test revealed several grains pass around the upper receiver, even with discharge closed. Kept native losses visible and added identity provenance instead of increasing tolerance or silently scoring them. Supports and labelled buffer mechanisms improve physical readability. A few spill/bypass particles remain; this is intentional accounting, not perfect containment. Original editor and solver untouched.
 - **Next:** a genuinely different downstream material-process station, e.g. native size-dependent sieve with finite reject receiver and a recoverable clog/backpressure mechanism. Avoid another simple drop gate. Actual foreground play and full Vulkan/HIP remain open.
 
+## Screen House: physical size sorting, 30 December 06:17 UTC
+
+- Preserved Split Hopper and Transfer Hall. F3 selects size separation through an actual sphere-contact screen. 1,408 fines (16 mm diameter) and 208 coarse particles (46 mm diameter), identical contact properties, 29 slotted bars (22 mm nominal opening). Actual feed, rack tilt, drain and reject catch; no teleportation, deletion or type-based physical filtering. Size order uses 82% per-fraction recovery and <=2% misrouting, original levels retain their rules.
+- DevRig CUDA 12.8.93, SM75/GTX 1650 Super. Native witness with rack level at t648: 1,276 correct fines, 102 fine and 208 coarse trapped on rack, zero wrong. Controlled Q/W rocking at t948: fine retention dropped to 85 and correct increased to 1,293 while all 208 coarse remained on rack. After E dump t1104, rack empty; order complete with 1,369 fine / 172 coarse accepted, 5 fine wrong (0.36%), no coarse wrong, zero bad particles and exact conservation. Remaining stock counted as moving/spilled, not silently credited.
+- Early dump control: at t1248 1,301 fine and 207 coarse correctly caught but 90 fines contaminated rejects (6.39%), preventing order completion. Ran through deadline t3900 and correctly failed; zero bad particles and exact accounting. The first experiment with the older 10% routing tolerance would have falsely won this purity challenge; fixed by explicit 2% limit rather than hiding contamination. Native run exit 0, seven witness assertions passed. Six real GDI BMP captures inspected, including packed rack, rocking, separate catches and failed early dump. No manual window, Vulkan, or HIP qualification implied.
+- Next: consider a distinct physical recycle/quality stage for rejected stock; adding a genuinely moving sieve driven by a separate mechanical actuator may offer more tactical clog recovery than relying on rack tipping alone. Retain finite conserved stock and explicit quality failures.
+
 ## Next entry
 
 - Player-visible effect and exact candidate:

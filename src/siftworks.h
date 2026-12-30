@@ -22,6 +22,9 @@ constexpr std::array<Rect, 2> bins{{
     { .53f, 1.19f, 0.f, .26f, -.425f, .425f}
 }};
 constexpr float bufferHeight=.67f;
+constexpr float fineRadius=.008f, coarseRadius=.023f, barRadius=.011f, barPitch=.044f;
+constexpr float screenY=.79f, screenTilt=.70f;
+constexpr std::array<Rect,2> sieveBins{{{-1.17f,.40f,0,.24f,-.49f,.49f},{.44f,1.25f,0,.24f,-.49f,.49f}}};
 constexpr std::array<Rect,2> finalBins{{{-1.32f,-.40f,0,.26f,-.53f,.53f},{.40f,1.32f,0,.26f,-.53f,.53f}}};
 inline Rect raised(Rect b){ b.bottom+=bufferHeight; b.top+=bufferHeight; return b; }
 constexpr Rect retained{-.34f, .34f, 1.16f, 1.54f, -.355f, .355f};
@@ -36,14 +39,14 @@ struct Actuators {
     static float travel(float value, float target, float limit) {
         return value + std::clamp(target - value, -limit, limit);
     }
-    void advance(const Targets& request, SimParams& p, float dt, bool transfer=false) {
+    void advance(const Targets& request, SimParams& p, float dt, bool transfer=false, bool sieve=false) {
         for (int i = 0; i < 2; ++i) {
             at.gate[i] = travel(at.gate[i], std::clamp(request.gate[i], 0.f, 1.f), dt * 1.9f);
             const float side = i ? 1.f : -1.f;
             p.grips[i] = {{0.f, gateY, side * (gateDepth / 2 + gateTravel * at.gate[i])}, {0, 0, 0, 1}};
         }
-        at.angle = travel(at.angle, std::clamp(request.angle, -tilt, tilt), dt * 1.75f);
-        p.grips[2] = {{0, chuteY, 0}, {0, 0, std::sin(at.angle * .5f), std::cos(at.angle * .5f)}};
+        at.angle = travel(at.angle, std::clamp(request.angle, sieve?-screenTilt:-tilt, sieve?.12f:tilt), dt * 1.75f);
+        p.grips[2] = {{0, sieve?screenY:chuteY, 0}, {0, 0, std::sin(at.angle * .5f), std::cos(at.angle * .5f)}};
         p.gripCount = 3;
         if(transfer) {
             for(int i=0;i<3;++i) p.grips[i].center.y+=bufferHeight;
@@ -178,6 +181,56 @@ inline Room transferHall() {
     panel({-.073f,.025f,-.60f},{.146f,0,0},{0,bufferHeight+.65f,0},kFlagPinned);
     return r;
 }
+// A physical, dimension-selective grizzly. Both colours share the same feed
+// and the same contact law; the gaps admit the small grain radius, not a tag.
+// Tilt the entire rack only after fines drain; wet/packed coarse stock can
+// back up above the openings and be rolled toward the reject receiver.
+inline Room screenHouse() {
+    Room r{};auto& s=r.scene;
+    s.boxMin={-1.43f,0,-.68f};s.boxMax={1.43f,1.64f,.68f};
+    s.focus={0,.65f,0};s.distance=3.65f;s.substeps=20;s.matCount=4;
+    s.matName[0]="Fine citron";s.matName[1]="Coarse cobalt";s.matName[2]="Cast frame";s.matName[3]="Sieve bar";
+    auto mat=[&](int i,float a,float b,float c){s.mat[i].color[0]=a;s.mat[i].color[1]=b;s.mat[i].color[2]=c;s.mat[i].friction=.25f;s.mat[i].rolling=.007f;};
+    mat(0,.98f,.69f,.21f);mat(1,.14f,.56f,.94f);mat(2,.23f,.30f,.35f);mat(3,.64f,.42f,.20f);
+    SimParams p{};Actuators{}.advance({},p,0,false,true);s.grips.assign(p.grips,p.grips+p.gripCount);
+    uint32_t rng=42;
+    auto add=[&](float x,float y,float z,float rad,unsigned m,unsigned flags){
+        s.pos.push_back({x,y,z,rad});s.vel.push_back({});
+        rng=rng*1664525u+1013904223u;s.phase.push_back(makePhase(m,flags,rng>>16));s.source.push_back(m+1);
+    };
+    // Fine layers start above the coarse burden; physical screen can blind
+    // under full feed, so the operator can meter and rock before dumping.
+    for(int y=0;y<2;++y)for(int x=0;x<22;++x)for(int z=0;z<32;++z){
+        add(-.278f+x*.018f,1.32f+y*.018f,-.279f+z*.018f,fineRadius,0,0);++r.stock[0];
+    }
+    for(int y=0;y<2;++y)for(int x=0;x<8;++x)for(int z=0;z<13;++z){
+        add(-.275f+x*.05f,1.207f+y*.05f,-.30f+z*.05f,coarseRadius,1,0);++r.stock[1];
+    }
+    auto panel=[&](Vec3 a,Vec3 u,Vec3 v,unsigned flags){
+        auto len=[](Vec3 d){return std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);};
+        int nu=std::max(1,int(std::ceil(len(u)/.019f))),nv=std::max(1,int(std::ceil(len(v)/.019f)));
+        for(int j=0;j<nv;++j)for(int i=0;i<nu;++i){
+            float x=(i+.5f)/nu,y=(j+.5f)/nv;unsigned m=flags==kFlagPinned?2:3;
+            add(a.x+u.x*x+v.x*y,a.y+u.y*x+v.y*y,a.z+u.z*x+v.z*y,steelRadius,m,flags);
+        }
+    };
+    for(float z:{-.36f,.36f})panel({-.34f,1.176f,z},{.49f,0,0},{0,.30f,0},kFlagPinned);
+    for(float x:{-.34f,.15f})panel({x,1.176f,-.36f},{0,0,.72f},{0,.30f,0},kFlagPinned);
+    for(int i=0;i<2;++i)panel({-.35f,gateY,i?0.f:-.36f},{.51f,0,0},{0,0,.36f},heldBy(i));
+    // 29 bars cross the flow, 22mm clear slit between 22mm diameter
+    // rods. Longitudinal spacing closes pinholes along each rod.
+    for(int i=-14;i<=14;++i)for(int j=-23;j<=23;++j)
+        add(i*barPitch,screenY,j*.018f,barRadius,3,heldBy(2));
+    for(float z:{-.435f,.435f})panel({-.63f,screenY,z},{1.26f,0,0},{0,.13f,0},heldBy(2));
+    panel({-.63f,screenY,-.435f},{0,0,.87f},{0,.13f,0},heldBy(2));
+    // Supports outside the screen sweep and two actual low catch bins.
+    for(float z:{-.54f,.54f})panel({-.05f,.025f,z},{.10f,0,0},{0,.80f,0},kFlagPinned);
+    for(auto b:sieveBins){
+        for(float z:{b.front,b.back})panel({b.left,.013f,z},{b.right-b.left,0,0},{0,b.top-.013f,0},kFlagPinned);
+        for(float x:{b.left,b.right})panel({x,.013f,b.front},{0,0,b.back-b.front},{0,b.top-.013f,0},kFlagPinned);
+    }
+    return r;
+}
 struct Count { unsigned correct = 0, wrong = 0, hopper = 0, spill = 0, moving = 0, buffer = 0, bufferWrong = 0, bypass = 0; };
 enum class Phase { Ready, Running, Complete, Failed };
 class Run {
@@ -188,11 +241,11 @@ public:
     std::array<unsigned, 2> charge{};
     Phase phase = Phase::Ready;
     float elapsed = 0.f;
-    bool valid = true, transfer = false;
+    bool valid = true, transfer = false, sieve = false;
 
-    void reset(std::array<unsigned, 2> stock, bool staged=false) {
+    void reset(std::array<unsigned, 2> stock, bool staged=false, bool separator=false) {
         *this = {};
-        charge = stock; transfer=staged;
+        charge = stock; transfer=staged;sieve=separator;
         paths.resize(size_t(stock[0]) + stock[1] + 1);
         for (int i = 0; i < 2; ++i) counts[i].hopper = charge[i];
     }
@@ -203,7 +256,7 @@ public:
         const bool ended = phase == Phase::Complete || phase == Phase::Failed;
         if (phase == Phase::Ready && (target.gate[0] > 0 || target.gate[1] > 0)) phase = Phase::Running;
         if (phase == Phase::Running) elapsed += dt;
-        actuators.advance(ended ? Targets{} : target, p, dt, transfer);
+        actuators.advance(ended ? Targets{} : target, p, dt, transfer,sieve);
     }
     void observe(std::span<const ParticleSample> grains, float dt) {
         if (phase == Phase::Complete || phase == Phase::Failed) return;
@@ -223,7 +276,7 @@ public:
             auto& c = next[g.material];
             const auto v = g.velocity;
             const bool slow = v.x*v.x + v.y*v.y + v.z*v.z <= .18f*.18f;
-            const auto& receivers=transfer?finalBins:bins;
+            const auto& receivers=sieve?sieveBins:(transfer?finalBins:bins);
             const int bin = receivers[0].contains(g.position) ? 0 : receivers[1].contains(g.position) ? 1 : -1;
             int buffer=transfer?(raised(bins[0]).contains(g.position)?0:raised(bins[1]).contains(g.position)?1:-1):-1;
             const int resting=bin>=0?bin:(buffer>=0?buffer+2:-1);
@@ -242,6 +295,7 @@ public:
             } else if (buffer>=0 && slow) {
                 if(buffer==int(g.material)) ++c.buffer; else ++c.bufferWrong;
             } else if ((transfer?raised(retained):retained).contains(g.position)) ++c.hopper;
+            else if (sieve&&g.position.y>.36f&&g.position.y<1.13f&&std::abs(g.position.x)<.69f&&slow) ++c.buffer;
             else if (slow && bin < 0 && g.position.y < .085f) ++c.spill;
             else ++c.moving;
         }
@@ -254,9 +308,12 @@ public:
         counts = next;
         if (phase != Phase::Running) return;
         const bool made = charge[0] && charge[1] && counts[0].correct >= quota(0) && counts[1].correct >= quota(1);
-        const bool clean = counts[0].wrong * 10 <= charge[0] && counts[1].wrong * 10 <= charge[1];
+        // Sizing is a purity order: the wrong-size allowance is 2%,
+        // rather than the original routing order's 10% cross-bin tolerance.
+        const unsigned purity=sieve?50u:10u;
+        const bool clean = counts[0].wrong * purity <= charge[0] && counts[1].wrong * purity <= charge[1];
         if (made && clean) phase = Phase::Complete;
-        else if (elapsed >= (transfer?64.f:roundSeconds)) phase = Phase::Failed;
+        else if (elapsed >= (transfer||sieve?64.f:roundSeconds)) phase = Phase::Failed;
     }
 
 private:

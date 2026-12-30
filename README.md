@@ -14,6 +14,8 @@ You get **2,925 citron sand and 2,925 cobalt grit particles**, held behind two i
 
 After compiling the compact dedicated target, run `build/siftworks-play/siftworks-play.exe`. An alternative is `sand-sim.exe --siftworks 1` after a full upstream Vulkan build. The default simulator executable invocation still starts the Granularity editor.
 
+**F1 / F2 / F3** select Split Hopper, Transfer Hall, and Screen House in the standalone viewer. Screen House is a genuine size separator: 16 mm fines fall through a slotted rack that retains 46 mm grit. Open the mixed feeds, keep the screen level (W), then rock it (Q) to clear trapped fines and tip it (E) to dispatch the retained grit to the reject tray. Only actual settled product counts; premature tipping contaminates the rejects and can fail the order. The target is 82% recovery of each fraction with at most 2% misrouting.
+
 Expand into real production: distinct material behavior, separation, compliant catchers and staged buffers. A crusher earns its place only when genuinely broken feedstock can run through the next station. No timer grants product, and decorative particles don't count.
 
 - [Game design and milestones](docs/SIFTWORKS-ROADMAP.md)

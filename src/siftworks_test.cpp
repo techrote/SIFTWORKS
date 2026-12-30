@@ -91,6 +91,20 @@ int main() {
     staged[1].position.y=.05f;
     for(int i=0;i<4;++i)run.observe(staged,.125f);
     require(run.counts[1].correct==1&&run.phase==sift::Phase::Complete,"both staged stocks delivered");
+    auto screen=sift::screenHouse();
+    require(screen.stock==std::array<unsigned,2>{1408,208}&&screen.scene.grips.size()==3,"screen house finite mixed feed");
+    require(sift::fineRadius*2<sift::barPitch-2*sift::barRadius&&sift::coarseRadius*2>sift::barPitch-2*sift::barRadius,"physical slit dimension between diameters");
+    for(unsigned i=0;i<screen.stock[0]+screen.stock[1];++i)
+        require(screen.scene.pos[i].w==(i<screen.stock[0]?sift::fineRadius:sift::coarseRadius),"actual native radii stored in stock");
+    run.reset({50,1},false,true);run.target.gate={1,1};run.step(params,.1f);
+    std::vector<ParticleSample> sorted;
+    for(unsigned i=1;i<=50;++i)sorted.push_back(grain(i,0,i<=2?.8f:-.2f));
+    sorted.push_back(grain(51,1,.8f));
+    for(int i=0;i<4;++i)run.observe(sorted,.125f);
+    require(run.counts[0].correct==48&&run.counts[0].wrong==2&&run.phase==sift::Phase::Running,"screen purity fails at 4 percent contamination despite quota");
+    sorted[1].position.x=-.2f;
+    for(int i=0;i<4;++i)run.observe(sorted,.125f);
+    require(run.counts[0].correct>=48&&run.counts[0].wrong==1&&run.phase==sift::Phase::Complete,"screen purity accepts only actual settled 98 percent clean result");
     std::cout << "Split Hopper host checks passed (" << s.pos.size() << " scene points, " << a.stock[0] + a.stock[1]
               << " finite movable grains; GPU contact is not covered by this test).\n";
 }
