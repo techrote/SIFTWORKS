@@ -1,4 +1,6 @@
-# SIFTWORKS roadmap
+# SIFTWORKS legacy factory roadmap
+
+> Historical plan and implementation foundation only. The owner pivoted future SIFTWORKS to the [Oxford-inspired plasma wafer lab epic](SIFTWORKS-PLASMA-EPIC.md) on 30 December 2026; legacy factory runtime and evidence remain unchanged.
 
 ## The point
 

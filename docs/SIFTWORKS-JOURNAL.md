@@ -59,3 +59,8 @@
 - GPU/native checks and visual status:
 - Failure or surprise worth retaining:
 - Next concrete dependency:
+
+
+## 2026-12-30 — owner-directed plasma lab planning checkpoint
+
+Existing draft head `4142f0e87c4211408d1126705077f1c2a493ecf0` preserved as the evaluated legacy factory. Owner chose Oxford Instruments Plasma Technology chamber families as reference, requested ICP, RIE, DRIE, RIE-PE, PECVD, ALD, PPDE (Plasma Polish Dry Etch), ICPCVD, NanoCVD, IBE and IBD, and prioritized interesting compound-semiconductor cases. Public manufacturer/academic references and actual inherited solver audited; new source-grounded research, staged epic and agent guide published under [issue #2](https://github.com/techrote/SIFTWORKS/issues/2). Optical/chamber diagnostics and numerical model maturity kept explicit. No plasma runtime or test results claimed, no legacy game source modified, schedule remains paused. Next once authorized: Stage A small independent CPU numerical wafer + normal portable lab entry, meaningful real changed profile and paired negative, before adding other modes. See [PLASMA-EPIC](SIFTWORKS-PLASMA-EPIC.md), [PLASMA-RESEARCH](SIFTWORKS-PLASMA-RESEARCH.md) and [PLASMA-GUIDE](SIFTWORKS-PLASMA-GUIDE.md).

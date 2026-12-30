@@ -1,5 +1,7 @@
 # SIFTWORKS
 
+> **Active project direction (30 December 2026):** SIFTWORKS is pivoting to an Oxford Instruments-inspired semiconductor plasma wafer processing laboratory. Read the [active Epic 002](docs/SIFTWORKS-PLASMA-EPIC.md), [research reference](docs/SIFTWORKS-PLASMA-RESEARCH.md), [agent implementation guide](docs/SIFTWORKS-PLASMA-GUIDE.md) and [tracking issue #2](https://github.com/techrote/SIFTWORKS/issues/2). This is a planning checkpoint; the working granular factory below remains unchanged as a selectable legacy prototype. The hourly schedule remains paused pending owner authorization.
+
 **A 3D granular factory puzzle.** Route real heaps of grit through gates, moving chutes and flexible catchers. A factory diagram can't tell you whether damp feed will bridge the hopper, whether a screen will clog, or whether the last handful will miss the receiving tray. Watch the material, then adjust the machine.
 
 **Status:** Split Hopper has a separate, playable Windows CUDA/GDI front end and the original optional Vulkan game mode. Actual SM75 CUDA sorting, native input-handler witness and GDI visual captures are qualified; hands-on keyboard play, the original Vulkan window and AMD/HIP remain unqualified. The original simulator is unchanged in its default launch mode.
