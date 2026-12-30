@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-only
+cmake_minimum_required(VERSION 3.20)
+# Supports both independent Process Lane CPU proof and inclusion in the shared
+# plasma CMake tree. Always consumes the same model implementation.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(SiftworksEtchProcesses LANGUAGES CXX)
+    enable_testing()
+endif()
+if(NOT TARGET siftworks-plasma-model)
+    add_library(siftworks-plasma-model STATIC ../model/lab.cpp)
+    target_include_directories(siftworks-plasma-model PUBLIC "..")
+    target_compile_features(siftworks-plasma-model PUBLIC cxx_std_20)
+endif()
+add_library(siftworks-plasma-processes STATIC etch_modes.cpp ../examples/mesa_fixture.cpp)
+target_link_libraries(siftworks-plasma-processes PUBLIC siftworks-plasma-model)
+target_compile_features(siftworks-plasma-processes PUBLIC cxx_std_20)
+add_executable(siftworks-plasma-stage-b-check tests/stage_b_witness.cpp)
+target_link_libraries(siftworks-plasma-stage-b-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-stage-b COMMAND siftworks-plasma-stage-b-check)
