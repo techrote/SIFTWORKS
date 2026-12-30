@@ -10,7 +10,7 @@ void section(const Section& s){
     const char key[]=".#MFSgAS";
     for(int y=0;y<s.height;y++){for(int x=0;x<s.width;x++)std::cout<<key[static_cast<unsigned>(s.at(x,y))];std::cout<<'\n';}
 }
-void choose(Session& s,Mode m){if(!s.select(m))throw std::runtime_error("Save and reset before changing deep etch trial mode");}
+void choose(Session& s,Mode m){if(!s.select(m))throw std::runtime_error("Finish pending ALD cycle or save and reset the deep etch trial before switching");}
 void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto c=s.effectiveControls();auto x=l.ledger();auto p=s.profile();
  std::cout<<l.reference().specimen<<" | "<<shortName(s.mode())<<" | step "<<l.tick()
     <<" | source/bias/spread "<<c.source<<'/'<<c.bias<<'/'<<c.spread<<" | direct "<<p.directFraction
@@ -18,6 +18,12 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
     <<" | lost/blocked/rejected "<<x.escaped<<'/'<<x.blocked<<'/'<<x.rejected<<" | max top recess/growth "<<d.maxNetRecess<<'/'<<d.maxNetGrowth
     <<" | outer/substrate top range "<<d.surfaceRange<<"/"<<d.substrateRange<<" | remaining damaged "<<d.damagedCells<<" severity "<<d.severitySum<<" | balanced "<<l.balanced()<<"\n";
  if(deepMode(s.mode())){const auto& p=s.deepCursor();std::cout<<"Next phase "<<phaseName(p.phase)<<" "<<p.phaseTick<<"/"<<s.deepPhaseLimit()<<" completed cycles "<<p.completedCycles<<" (numerical ticks)\n";}
+ if(s.mode()==Mode::ALD){
+    std::cout<<"Next phase "<<surfacePhaseName(s.surfacePhase())<<" | cycles "<<l.surfaceCycles()
+        <<" | remaining A/B "<<s.surfaceRemainingA()<<'/'<<s.surfaceRemainingB();
+    if(auto p=s.pendingSurface())std::cout<<" | activated/converted "<<p->activated()<<'/'<<p->converted();
+    std::cout<<"\n";
+ }
  if(auto m=s.trenchMetrics()){std::cout<<"Si removed "<<m->siRemoved<<", film retained "<<m->retainedFilm<<", side/floor film "<<m->sidewallFilm<<"/"<<m->floorFilm<<", mask loss "<<m->maskLost<<" | trench depth/max width/under mask/edge turns: ";
  for(auto f:m->feature)std::cout<<f.depth<<"/"<<f.maximumWidth<<"/"<<f.underMaskRemoved<<"/"<<f.edgeTurns<<"  ";std::cout<<"\n";}
 
@@ -25,7 +31,7 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
 }
 int main(){
     Session s;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
-    <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
+    <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
     <<" | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
@@ -38,8 +44,10 @@ int main(){
             else if(cmd=="etch")choose(s,Mode::ReferenceEtch);else if(cmd=="deposit")choose(s,Mode::ReferenceDeposit);
             else if(cmd=="ordinary")choose(s,Mode::PolishOrdinary);else if(cmd=="ppde")choose(s,Mode::PolishSelective);
             else if(cmd=="drie")choose(s,Mode::CyclicDRIE);else if(cmd=="unprotected")choose(s,Mode::UnprotectedDRIE);else if(cmd=="smooth")choose(s,Mode::SmoothDRIE);
+            else if(cmd=="pecvd")choose(s,Mode::PECVD);else if(cmd=="icpcvd")choose(s,Mode::ICPCVD);else if(cmd=="ald")choose(s,Mode::ALD);
+            else if(cmd=="coating"){if(s.lab().tick()||s.pendingSurface())throw std::runtime_error("save then reset before replacing specimen");s.sample(Sample::Coating);}
             else if(cmd=="endpoint"){auto e=s.runPolishEndpoint();std::cout<<(e.reached?"Endpoint reached: ":"Endpoint not reached: ")<<e.accepted<<"/"<<e.target<<" emitted "<<e.emitted<<'\n';}
-            else if(cmd=="inp"||cmd=="mesa"||cmd=="sealed"||cmd=="sic"||cmd=="sic-clean"||cmd=="sic-sealed"||cmd=="trench"||cmd=="trench-sealed"){if(s.lab().tick()!=0)throw std::runtime_error("save then reset before replacing specimen");s.sample(cmd=="inp"?Sample::InP:cmd=="mesa"?Sample::Mesa:cmd=="sealed"?Sample::SealedMesa:cmd=="sic"?Sample::SiCDamaged:cmd=="sic-clean"?Sample::SiCClean:cmd=="sic-sealed"?Sample::SiCSealed:cmd=="trench"?Sample::Trench:Sample::SealedTrench);}
+            else if(cmd=="inp"||cmd=="mesa"||cmd=="sealed"||cmd=="sic"||cmd=="sic-clean"||cmd=="sic-sealed"||cmd=="trench"||cmd=="trench-sealed"){if(s.lab().tick()!=0||s.pendingSurface())throw std::runtime_error("save then reset before replacing specimen");s.sample(cmd=="inp"?Sample::InP:cmd=="mesa"?Sample::Mesa:cmd=="sealed"?Sample::SealedMesa:cmd=="sic"?Sample::SiCDamaged:cmd=="sic-clean"?Sample::SiCClean:cmd=="sic-sealed"?Sample::SiCSealed:cmd=="trench"?Sample::Trench:Sample::SealedTrench);}
             else if(cmd=="mask"){int x;if(!(in>>x)||!s.editMaskColumn(x))throw std::runtime_error("mask edit requires fresh layered specimen and valid column");}
             else if(cmd=="source"||cmd=="bias"||cmd=="spread"){
                 unsigned n;if(!(in>>n)||n>100||!s.knob(cmd=="source"?0:cmd=="bias"?1:2,n))throw std::runtime_error("invalid normalized control or unavailable independent bias");

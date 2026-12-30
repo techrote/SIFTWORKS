@@ -22,10 +22,10 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, Endpoint, DamageOverlay };
-bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::Smooth;}
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, Endpoint, DamageOverlay };
+bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::ALD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
-bool sampleAction(Action a){return a>=Action::InP&&a<=Action::SealedTrench;}
+bool sampleAction(Action a){return a>=Action::InP&&a<=Action::Coating;}
 struct App {
     Session session;
     bool running=false, editMask=false,damageOverlay=true;
@@ -35,16 +35,19 @@ struct App {
     void advance(){
         if(!session.remaining()){running=false;message="Selected phase reservoir exhausted; save or reset the trial.";return;}
         editMask=false;
-        try{auto d=session.step();message="Last step: "+std::to_string(d.emitted)+" source; "+std::to_string(d.etched+d.deposited)+" actual changes.";
+        try{auto d=session.step();
+            if(session.mode()==Mode::ALD){message="Next: "+std::string(surfacePhaseName(session.surfacePhase()))+" | committed "+std::to_string(d.deposited)+" film cells";if(!session.knobs().source)running=false;return;}
+            message="Last step: "+std::to_string(d.emitted)+" source; "+std::to_string(d.etched+d.deposited)+" actual changes.";
             if(!d.emitted&&session.knobs().source==0){running=false;message="Source is zero. No geometry or inventory changes.";}
         }catch(const std::exception& e){message=e.what();running=false;}
     }
     void apply(Action a){
         if(modeAction(a)){
-            running=false;if(!session.select(selectedMode(a))){message="Save and Reset before changing a deep-etch trial.";return;}if(polishMode(session.mode())&&session.lab().reference().count()[static_cast<unsigned>(Material::SiC)]==0)message="Select a SiC sample; this qualitative mode removes SiC only.";else if(deepMode(session.mode()))message="Virtual trial; choose a Si trench sample. Phase changes occur on emitting ticks.";else message="Operation changed; specimen, histories and stocks retained.";return;
+            running=false;if(!session.select(selectedMode(a))){message="Finish pending ALD cycle or Save and Reset deep-etch trial.";return;}if(polishMode(session.mode())&&session.lab().reference().count()[static_cast<unsigned>(Material::SiC)]==0)message="Select a SiC sample; this qualitative mode removes SiC only.";else if(deepMode(session.mode()))message="Virtual trial; choose a Si trench sample. Phase changes occur on emitting ticks.";else message="Operation changed; specimen, histories and stocks retained.";return;
         }
         if(sampleAction(a)){
             running=false;editMask=false;
+            if(session.pendingSurface()){message="Finish pending ALD cycle or Reset before replacing specimen.";return;}
             session.sample(static_cast<Sample>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::InP)));damageOverlay=true;
             message="Fresh specimen loaded; selected tool settings retained.";return;
         }
@@ -83,7 +86,7 @@ Layout layout(const App& a,int w,int h){
     x+=16;add(70,Action::InP,"InP ridge");add(86,Action::Mesa,"GaN mesa");add(92,Action::Sealed,"GaN sealed");add(108,Action::SiCDamaged,"SiC damaged");add(72,Action::SiCClean,"SiC clean");add(80,Action::SiCSealed,"SiC sealed");add(78,Action::EditMask,"Mask edit");
     x=20;y=103;add(117,Action::RefEtch,"Reference etch");add(133,Action::ICP,"Cobra ICP-RIE");
     add(123,Action::RIE,"Capacitive RIE");add(122,Action::PE,"Capacitive PE");add(112,Action::Film,"Reference film");add(116,Action::PolishOrd,"Ordinary SiC");add(128,Action::PolishSel,"Selective PPDE");add(102,Action::Endpoint,"+300 cells");add(96,Action::DamageOverlay,a.damageOverlay?"Damage on":"Damage off");
-    x=20;y=138;add(110,Action::Trench,"Si trenches");add(110,Action::SealedTrench,"Si sealed");x+=16;add(128,Action::DRIE,"Cyclic DRIE");add(154,Action::Unprotected,"Unprotected etch");add(145,Action::Smooth,"Straight-ray control");
+    x=20;y=138;add(110,Action::Trench,"Si trenches");add(110,Action::SealedTrench,"Si sealed");x+=16;add(128,Action::DRIE,"Cyclic DRIE");add(154,Action::Unprotected,"Unprotected etch");add(122,Action::Smooth,"Straight-ray");add(90,Action::Coating,"Coating");add(74,Action::PECVD,"PECVD");add(77,Action::ICPCVD,"ICPCVD");add(66,Action::ALD,"ALD");
     const int col=(w-60)/3;
     for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),196,col-4,15);
     const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-241-137);
@@ -131,6 +134,26 @@ void legend(HDC dc,RECT card,const Section& s,bool overlay){
 void chamber(HDC dc,RECT card,const Session& s){
     bordered(dc,card,panel);const auto m=s.mode();
     lineText(dc,box(card.left+10,card.top+5,width(card)-20,23),"VIRTUAL CHAMBER",ink);
+    if(depositionMode(m)){
+        int yy=card.top+40;
+        auto row=[&](std::string msg,COLORREF color=muted){lineText(dc,box(card.left+10,yy,width(card)-20,20),msg,color);yy+=24;};
+        row(m==Mode::PECVD?"Parallel plate virtual source":m==Mode::ICPCVD?"Remote inductive source":"Cyclic surface-site model",accent);
+        if(m==Mode::ALD){
+            row(std::string("Next: ")+surfacePhaseName(s.surfacePhase()),ink);
+            row("Committed cycles "+std::to_string(s.lab().surfaceCycles()));
+            row("A / B stock "+std::to_string(s.surfaceRemainingA())+" / "+std::to_string(s.surfaceRemainingB()));
+            if(auto p=s.pendingSurface()){
+                row("Activated / converted "+std::to_string(p->activated())+" / "+std::to_string(p->converted()));
+                row("Emitted A / B "+std::to_string(p->ledgerA().emitted)+" / "+std::to_string(p->ledgerB().emitted));
+            }
+            row("Film commits after Purge B");row("One cell per exposed site/cycle");
+        }else{auto p=s.profile();row("Direct share "+std::to_string(p.directFraction)+"%");row("Spread D/N "+std::to_string(p.directSpread)+"/"+std::to_string(p.neutralSpread));row("Continuous finite film stock");}
+        if(s.lab().reference()==examples::coatingTopography()){
+            auto f=examples::measureCoating(s.lab().reference(),s.lab().section());
+            row("Film upper/wall/floor",ink);row(std::to_string(f.upper)+" / "+std::to_string(f.wall)+" / "+std::to_string(f.floor));row("Enclosed "+std::to_string(f.enclosed));
+        }
+        row("Qualitative model only");return;
+    }
     if(deepMode(m)){
         const auto c=s.deepCursor(); auto p=s.profile();
         int yy=card.top+40;
@@ -210,8 +233,8 @@ void render(HDC dc,const App& a,int w,int h){
     }
     const unsigned val[]={c.source,deepMode(mode)?0u:polishMode(mode)?(mode==Mode::PolishSelective?a.session.knobs().bias:0u):c.bias,(polishMode(mode)||deepMode(mode))?0u:c.spread};
     const std::string names[]={named(mode)?std::string(processes::tool(processMode(mode)).driveLabel):"Source (packets)",
-        deepMode(mode)?"Phase-specific direction (fixed)":mode==Mode::PolishSelective?"Virtual damage preference":mode==Mode::PolishOrdinary?"No damage preference":mode==Mode::CobraICP?"Independent substrate bias":mode==Mode::CapacitiveRIE?"Coupled bias (derived)":mode==Mode::CapacitivePE?"No independent wafer bias":"Reference bias proxy",
-        deepMode(mode)?"Phase-specific spread (fixed)":polishMode(mode)?"Transport spread fixed (D/N 8/55)":"Angular spreading"};
+        depositionMode(mode)?"No independent bias":deepMode(mode)?"Phase-specific direction (fixed)":mode==Mode::PolishSelective?"Virtual damage preference":mode==Mode::PolishOrdinary?"No damage preference":mode==Mode::CobraICP?"Independent substrate bias":mode==Mode::CapacitiveRIE?"Coupled bias (derived)":mode==Mode::CapacitivePE?"No independent wafer bias":"Reference bias proxy",
+        depositionMode(mode)?"Mode-specific access (fixed)":deepMode(mode)?"Phase-specific spread (fixed)":polishMode(mode)?"Transport spread fixed (D/N 8/55)":"Angular spreading"};
     for(int i=0;i<3;i++){
         const auto b=l.bars[i];bool disabled=(i==1&&!biasEditable(mode))||(i==2&&!spreadEditable(mode));
         lineText(dc,box(b.left,b.top-21,width(b),20),names[i]+((deepMode(mode)&&i>0)||(i==2&&polishMode(mode))?std::string{}:"  "+std::to_string(val[i])+"%"),disabled?muted:ink);
@@ -350,7 +373,24 @@ int witness(){
     if(legacy||deepAgain.str()!=deepSave.str())return 14;
     drill.apply(Action::Unprotected);if(drill.session.mode()!=Mode::CyclicDRIE)return 15;
     drill.apply(Action::Reset);drill.apply(Action::Unprotected);if(drill.session.mode()!=Mode::UnprotectedDRIE)return 16;
-    report<<"Native shared-action Stage D: coating, clearing, silicon removal, 3 completed cycles, v3 roundtrip and reset/selection guard passed.\n";return 0;
+    report<<"Native shared-action Stage D: coating, clearing, silicon removal, 3 completed cycles, v3 roundtrip and reset/selection guard passed.\n";
+    App plate,remote,ald;
+    plate.apply(Action::Coating);remote.apply(Action::Coating);ald.apply(Action::Coating);
+    plate.apply(Action::PECVD);remote.apply(Action::ICPCVD);ald.apply(Action::ALD);
+    for(auto* app:{&plate,&remote,&ald})app->knob(0,100);
+    for(int i=0;i<16;i++){plate.apply(Action::Step);remote.apply(Action::Step);}
+    if(plate.session.lab().ledger().acceptedFilm!=928||remote.session.lab().ledger().acceptedFilm!=737||
+       !capture(plate,"plasma-pecvd.bmp")||!capture(remote,"plasma-icpcvd.bmp"))return 17;
+    auto original=ald.session.lab().section();
+    ald.apply(Action::Step);
+    if(ald.session.surfacePhase()!=processes::SurfacePhase::PurgeA||ald.session.lab().section()!=original||!capture(ald,"plasma-ald-dose-a.bmp"))return 18;
+    ald.apply(Action::Step);ald.apply(Action::Step);
+    if(ald.session.surfacePhase()!=processes::SurfacePhase::PurgeB||ald.session.lab().section()!=original)return 19;
+    std::ostringstream aldSave;ald.session.save(aldSave);std::istringstream aldIn(aldSave.str());ald.session=Session::load(aldIn,legacy);
+    ald.apply(Action::Step);
+    if(legacy||ald.session.lab().ledger().acceptedFilm!=130||!ald.session.lab().balanced()||!capture(ald,"plasma-ald-cycle.bmp"))return 20;
+    report<<"Native Stage E: PECVD/ICPCVD 928/737 film at equal 1920 input; ALD staged A and B, exact reload at purge B, 130 committed film.\n";
+    return 0;
 }
 
 }

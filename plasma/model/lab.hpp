@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <iosfwd>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -58,6 +59,8 @@ struct HistoryEntry {
     Controls controls;
     SourceProfile profile;
     Delta delta;
+    bool surfaceCommit=false;
+    std::uint64_t emittedA=0, activatedA=0;
 };
 struct Diagnostics {
     Counts occupancy{}, removed{}, added{};
@@ -67,6 +70,7 @@ struct Diagnostics {
     unsigned surfaceRange=0; // current non-mask top range (cells; not calibrated roughness)
     std::array<std::uint64_t,4> damageDepthBins{}; // relative to original local non-mask material top: 0, 1-2, 3-5, 6+
 };
+namespace app { class SurfaceTransaction; }
 class Lab {
 public:
     explicit Lab(Section reference = inpRidge(), std::uint64_t seed = 20261230,
@@ -79,6 +83,10 @@ public:
     std::uint64_t etchRemaining() const { return etchStock_ - ledger_.emittedEtch; }
     std::uint64_t filmRemaining() const { return filmStock_ - ledger_.emittedFilm; }
     const std::vector<HistoryEntry>& history() const { return history_; }
+    std::uint64_t surfaceRemainingA() const;
+    std::uint64_t surfaceCycles() const;
+    using Revision=std::shared_ptr<const char>;
+    Revision revision() const { return identity_.value; }
     bool setControls(Controls c);
     Delta step(); // reference qualitative law, no equipment control
     Delta step(const SourceProfile& profile); // normalizes packet rate by Controls::source
@@ -88,6 +96,18 @@ public:
     void save(std::ostream& out) const;
     static Lab load(std::istream& in); // rejects malformed/unbalanced snapshots; no partial mutation
 private:
+    friend class app::SurfaceTransaction;
+    // Runtime-only identity: reset, mutation and independent copy cannot reuse a proposal.
+    struct Identity {
+        Revision value=std::make_shared<const char>(0);
+        Identity()=default;
+        Identity(const Identity&) {}
+        Identity& operator=(const Identity&) {value=std::make_shared<const char>(0);return *this;}
+        Identity(Identity&&)=default;
+        Identity& operator=(Identity&&)=default;
+    } identity_;
+    Delta commitSurface(Revision, const Section&, const std::vector<std::size_t>&,
+                        std::uint64_t emittedA, std::uint64_t activatedA, std::uint64_t emittedB);
     Section reference_, current_;
     Controls controls_{};
     Ledger ledger_{};

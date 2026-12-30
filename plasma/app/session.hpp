@@ -7,15 +7,17 @@
 #include "examples/sic_fixture.hpp"
 #include "processes/drie.hpp"
 #include "examples/silicon_trench.hpp"
+#include "examples/coating_fixture.hpp"
+#include "app/surface_transaction.hpp"
 #include <array>
 #include <iterator>
 #include <sstream>
 #include <stdexcept>
 
 namespace sift::plasma::app {
-enum class Mode : unsigned { ReferenceEtch, CobraICP, CapacitiveRIE, CapacitivePE, ReferenceDeposit, PolishOrdinary, PolishSelective, CyclicDRIE, UnprotectedDRIE, SmoothDRIE, Count };
-enum class Sample : unsigned { InP, Mesa, SealedMesa, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench };
-constexpr unsigned modeCount=static_cast<unsigned>(Mode::Count), legacyModeCount=5, damageModeCount=7;
+enum class Mode : unsigned { ReferenceEtch, CobraICP, CapacitiveRIE, CapacitivePE, ReferenceDeposit, PolishOrdinary, PolishSelective, CyclicDRIE, UnprotectedDRIE, SmoothDRIE, PECVD, ICPCVD, ALD, Count };
+enum class Sample : unsigned { InP, Mesa, SealedMesa, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating };
+constexpr unsigned modeCount=static_cast<unsigned>(Mode::Count), legacyModeCount=5, damageModeCount=7, deepModeCount=10;
 constexpr unsigned id(Mode m) {return static_cast<unsigned>(m);}
 struct Knobs {unsigned source=70,bias=75,spread=20; bool operator==(const Knobs&) const=default;};
 inline bool named(Mode m){return m==Mode::CobraICP||m==Mode::CapacitiveRIE||m==Mode::CapacitivePE;}
@@ -23,8 +25,14 @@ inline bool polishMode(Mode m){return m==Mode::PolishOrdinary||m==Mode::PolishSe
 inline bool deepMode(Mode m){return m==Mode::CyclicDRIE||m==Mode::UnprotectedDRIE||m==Mode::SmoothDRIE;}
 inline processes::DeepEtchStyle deepStyle(Mode m){if(!deepMode(m))throw std::invalid_argument("not a deep etch mode");return static_cast<processes::DeepEtchStyle>(id(m)-id(Mode::CyclicDRIE));}
 inline const char* phaseName(processes::DeepEtchPhase p){using P=processes::DeepEtchPhase;switch(p){case P::Coat:return "Coat";case P::Clear:return "Clear film";case P::Remove:return "Remove silicon";case P::Continuous:return "Continuous";}return "Invalid";}
-inline bool biasEditable(Mode m){return m!=Mode::CapacitiveRIE&&m!=Mode::CapacitivePE&&m!=Mode::PolishOrdinary&&!deepMode(m);}
-inline bool spreadEditable(Mode m){return !polishMode(m)&&!deepMode(m);}
+inline bool continuousMode(Mode m){return m==Mode::PECVD||m==Mode::ICPCVD;}
+inline bool depositionMode(Mode m){return continuousMode(m)||m==Mode::ALD;}
+inline processes::ContinuousDeposition continuousStyle(Mode m){return m==Mode::PECVD?processes::ContinuousDeposition::ParallelPlate:processes::ContinuousDeposition::InductiveRemote;}
+inline const char* surfacePhaseName(processes::SurfacePhase p){
+    using P=processes::SurfacePhase;switch(p){case P::DoseA:return "Dose A";case P::PurgeA:return "Purge A";case P::DoseB:return "Dose B";case P::PurgeB:return "Purge B";case P::Complete:return "Complete";}return "Invalid";
+}
+inline bool biasEditable(Mode m){return m!=Mode::CapacitiveRIE&&m!=Mode::CapacitivePE&&m!=Mode::PolishOrdinary&&!deepMode(m)&&!depositionMode(m);}
+inline bool spreadEditable(Mode m){return !polishMode(m)&&!deepMode(m)&&!depositionMode(m);}
 inline processes::EtchMode processMode(Mode m){
     switch(m){case Mode::CobraICP:return processes::EtchMode::CobraICP;
     case Mode::CapacitiveRIE:return processes::EtchMode::CapacitiveRIE;
@@ -34,13 +42,26 @@ inline processes::EtchMode processMode(Mode m){
 inline const char* shortName(Mode m){
     switch(m){case Mode::ReferenceEtch:return "Reference etch";case Mode::CobraICP:return "Cobra ICP-RIE";
     case Mode::CapacitiveRIE:return "Capacitive RIE";case Mode::CapacitivePE:return "Capacitive PE";
-    case Mode::ReferenceDeposit:return "Reference film";case Mode::PolishOrdinary:return "Ordinary SiC removal";case Mode::PolishSelective:return "PPDE-inspired selective";case Mode::CyclicDRIE:return "Cyclic DRIE";case Mode::UnprotectedDRIE:return "Unprotected deep etch";case Mode::SmoothDRIE:return "Straight-ray reference";default:return "Invalid";}
+    case Mode::ReferenceDeposit:return "Reference film";case Mode::PolishOrdinary:return "Ordinary SiC removal";case Mode::PolishSelective:return "PPDE-inspired selective";case Mode::CyclicDRIE:return "Cyclic DRIE";case Mode::UnprotectedDRIE:return "Unprotected deep etch";case Mode::SmoothDRIE:return "Straight-ray reference";case Mode::PECVD:return "PECVD";case Mode::ICPCVD:return "ICPCVD";case Mode::ALD:return "Cyclic ALD";default:return "Invalid";}
 }
 class Session {
     Lab lab_{examples::layeredMesa().reference};
     Mode mode_=Mode::CobraICP;
     std::array<Knobs,modeCount> knobs_{};
     processes::DeepEtchCursor deepCursor_{};
+    std::optional<SurfaceTransaction> surface_;
+    static constexpr unsigned surfaceReach=512;
+    void restoreSurface(unsigned phase,std::uint64_t a,std::uint64_t b){
+        using P=processes::SurfacePhase;
+        if(phase<1||phase>3||!a||a>400||b>400||(phase<3&&b)||(phase==3&&!b))
+            throw std::runtime_error("invalid saved surface phase");
+        surface_.emplace(lab_,surfaceReach,surfaceReach);
+        surface_->doseEnd(a);
+        if(phase>=2)surface_->purge();
+        if(phase==3)surface_->doseEnd(b);
+        if(surface_->cycle().ledgerA().emitted!=a||surface_->cycle().ledgerB().emitted!=b||
+           surface_->cycle().phase()!=static_cast<P>(phase))throw std::runtime_error("surface phase disagrees with inventory");
+    }
     processes::DeepEtchKnobs deepKnobs() const {return {knobs_[id(mode_)].source,2,4,6};}
     void resetCursor(){if(deepMode(mode_))deepCursor_=processes::initialDeepEtchCursor(deepStyle(mode_));}
     // Verify the cursor against actual recorded phase profiles. Only emitting steps advance.
@@ -75,6 +96,8 @@ class Session {
     Controls effective() const {
         if(deepMode(mode_))return processes::deepEtchPlan(deepStyle(mode_),deepCursor_.phase,deepKnobs()).controls;
         if(polishMode(mode_))return polish().controls;
+        if(continuousMode(mode_))return processes::continuousDepositionPlan(continuousStyle(mode_),knobs_[id(mode_)].source).controls;
+        if(mode_==Mode::ALD)return {Operation::Deposit,knobs_[id(mode_)].source,0,0};
         if(named(mode_))return processes::planEtch(processMode(mode_),processKnobs()).controls;
         const auto& k=knobs_[id(mode_)];
         return {mode_==Mode::ReferenceDeposit?Operation::Deposit:Operation::Etch,k.source,k.bias,k.spread};
@@ -89,11 +112,13 @@ public:
     SourceProfile profile()const{
         if(deepMode(mode_))return processes::deepEtchPlan(deepStyle(mode_),deepCursor_.phase,deepKnobs()).profile;
         if(polishMode(mode_))return processes::canonicalPolishProfile(polish());
+        if(continuousMode(mode_))return processes::continuousDepositionPlan(continuousStyle(mode_),knobs().source).profile;
         return named(mode_)?processes::planEtch(processMode(mode_),processKnobs()).profile:referenceProfile(effective());
     }
     bool select(Mode m){
         if(id(m)>=modeCount)return false;
         if(m==mode_)return true;
+        if(surface_)return false;
         // A cyclic trial has a single verifiable phase history. Preserve it;
         // use Save and Reset before choosing a different operation.
         if(lab_.tick()!=0&&(deepMode(m)||deepMode(mode_)))return false;
@@ -115,7 +140,29 @@ public:
         if(i==0)k.source=v;else if(i==1)k.bias=v;else k.spread=v;
         sync();return true;
     }
+    processes::SurfacePhase surfacePhase()const{return surface_?surface_->cycle().phase():processes::SurfacePhase::DoseA;}
+    const processes::SurfaceCycle* pendingSurface()const{return surface_?&surface_->cycle():nullptr;}
+    std::uint64_t surfaceRemainingA()const{return surface_?surface_->cycle().remainingA():lab_.surfaceRemainingA();}
+    std::uint64_t surfaceRemainingB()const{return surface_?surface_->cycle().remainingB():lab_.filmRemaining();}
     Delta step(){
+        if(continuousMode(mode_))return processes::stepContinuousDeposition(lab_,continuousStyle(mode_),knobs().source);
+        if(mode_==Mode::ALD){
+            using P=processes::SurfacePhase;
+            if(!surface_){
+                if(!knobs().source||!surfaceRemainingA()||!surfaceRemainingB())return {};
+                surface_.emplace(lab_,surfaceReach,surfaceReach);
+            }
+            auto phase=surfacePhase();
+            if(phase==P::DoseA||phase==P::DoseB){
+                if(!knobs().source)return {}; // paused dose, not a phantom phase
+                surface_->doseEnd(4u*knobs().source);
+                return {};
+            }
+            if(phase==P::PurgeA){surface_->purge();return {};}
+            // Copy first: if commit fails, keep the recoverable pending state.
+            auto ready=*surface_;ready.purge();auto d=ready.commit(lab_);
+            surface_.reset();return d;
+        }
         if(deepMode(mode_)){auto d=processes::stepDeepEtch(lab_,deepStyle(mode_),deepKnobs(),deepCursor_);sync();return d;}
         if(polishMode(mode_))return lab_.step(profile());
         return named(mode_)?processes::stepEtch(lab_,processMode(mode_),processKnobs()):lab_.step();
@@ -132,22 +179,23 @@ public:
         }
         return {increment,lab_.ledger().acceptedEtch-initial,lab_.ledger().emittedEtch-start,lab_.ledger().acceptedEtch==target};
     }
-    std::uint64_t remaining()const{return effective().operation==Operation::Deposit?lab_.filmRemaining():lab_.etchRemaining();}
-    void reset(){lab_.reset();resetCursor();sync();}
+    std::uint64_t remaining()const{if(mode_==Mode::ALD)return surface_?1:std::min(surfaceRemainingA(),surfaceRemainingB());return effective().operation==Operation::Deposit?lab_.filmRemaining():lab_.etchRemaining();}
+    void reset(){surface_.reset();lab_.reset();resetCursor();sync();}
     void sample(Sample s){
+        if(surface_)throw std::logic_error("finish pending surface cycle or reset before replacing specimen");
         Section r;
         switch(s){case Sample::InP:r=inpRidge();break;case Sample::Mesa:r=examples::layeredMesa().reference;break;
         case Sample::SealedMesa:r=examples::layeredMesa(true).reference;break;
         case Sample::SiCDamaged:r=examples::canonicalSiC(true,false);r.specimen="SiC damaged preparation trial";break;
         case Sample::SiCClean:r=examples::canonicalSiC(false,false);r.specimen="SiC undamaged geometry control";break;
         case Sample::SiCSealed:r=examples::canonicalSiC(true,true);r.specimen="SiC sealed damage control";break;
-        case Sample::Trench:r=examples::siliconTrenches().section;break;case Sample::SealedTrench:r=examples::siliconTrenches(true).section;break;
+        case Sample::Trench:r=examples::siliconTrenches().section;break;case Sample::SealedTrench:r=examples::siliconTrenches(true).section;break;case Sample::Coating:r=examples::coatingTopography();break;
         default:throw std::invalid_argument("unknown specimen");}
-        lab_=Lab(std::move(r));resetCursor();sync();
+        surface_.reset();lab_=Lab(std::move(r));resetCursor();sync();
     }
     bool canEditMask()const{
         const auto& r=lab_.reference();
-        if(lab_.tick()!=0||r.width!=96||r.height!=58)return false;
+        if(surface_||lab_.tick()!=0||r.width!=96||r.height!=58)return false;
         if(!r.count()[static_cast<unsigned>(Material::AlGaN)]||!r.count()[static_cast<unsigned>(Material::GaN)])return false;
         for(int x=0;x<r.width;x++)if(r.at(x,17)!=Material::Empty&&r.at(x,17)!=Material::Mask)return false;
         return true;
@@ -165,10 +213,15 @@ public:
         const bool extended=id(mode_)>=legacyModeCount||!lab_.reference().damage.empty()||damageHistory||
             knobs_[id(Mode::PolishOrdinary)]!=Knobs{}||knobs_[id(Mode::PolishSelective)]!=Knobs{};
         const bool deep=deepMode(mode_)||knobs_[id(Mode::CyclicDRIE)]!=Knobs{}||knobs_[id(Mode::UnprotectedDRIE)]!=Knobs{}||knobs_[id(Mode::SmoothDRIE)]!=Knobs{};
-        const unsigned version=deep?3:extended?2:1;
+        const bool dep=depositionMode(mode_)||lab_.surfaceCycles()||knobs_[id(Mode::PECVD)]!=Knobs{}||knobs_[id(Mode::ICPCVD)]!=Knobs{}||knobs_[id(Mode::ALD)]!=Knobs{};
+        const unsigned version=dep?4:deep?3:extended?2:1;
         out<<"SIFT_PLASMA_SESSION "<<version<<'\n'<<id(mode_)<<'\n';
-        for(unsigned i=0;i<(version==3?modeCount:version==2?damageModeCount:legacyModeCount);i++){const auto& k=knobs_[i];out<<k.source<<' '<<k.bias<<' '<<k.spread<<'\n';}
+        for(unsigned i=0;i<(version==4?modeCount:version==3?deepModeCount:version==2?damageModeCount:legacyModeCount);i++){const auto& k=knobs_[i];out<<k.source<<' '<<k.bias<<' '<<k.spread<<'\n';}
         if(deepMode(mode_))processes::saveDeepEtchCursor(out,deepStyle(mode_),deepKnobs(),deepCursor_);
+        if(version==4){
+            auto p=pendingSurface();
+            out<<(p?static_cast<unsigned>(p->phase()):0)<<' '<<(p?p->ledgerA().emitted:0)<<' '<<(p?p->ledgerB().emitted:0)<<'\n';
+        }
         lab_.save(out);
     }
     static Session load(std::istream& in,bool& legacy){
@@ -181,10 +234,10 @@ public:
             result.mode_=c.operation==Operation::Etch?Mode::ReferenceEtch:Mode::ReferenceDeposit;
             result.knobs_[id(result.mode_)]={c.source,c.bias,c.spread};result.sync();legacy=true;return result;
         }
-        if(magic!="SIFT_PLASMA_SESSION"||(version!=1&&version!=2&&version!=3))throw std::runtime_error("unknown session version");
-        unsigned m;if(!(head>>m)||m>=(version==1?legacyModeCount:version==2?damageModeCount:modeCount))throw std::runtime_error("invalid session mode");
+        if(magic!="SIFT_PLASMA_SESSION"||(version!=1&&version!=2&&version!=3&&version!=4))throw std::runtime_error("unknown session version");
+        unsigned m;if(!(head>>m)||m>=(version==1?legacyModeCount:version==2?damageModeCount:version==3?deepModeCount:modeCount))throw std::runtime_error("invalid session mode");
         result.mode_=static_cast<Mode>(m);
-        for(unsigned i=0;i<(version==1?legacyModeCount:version==2?damageModeCount:modeCount);++i){auto& k=result.knobs_[i];
+        for(unsigned i=0;i<(version==1?legacyModeCount:version==2?damageModeCount:version==3?deepModeCount:modeCount);++i){auto& k=result.knobs_[i];
             if(!(head>>k.source>>k.bias>>k.spread)||k.source>100||k.bias>100||k.spread>100)
                 throw std::runtime_error("invalid session knobs");
         }
@@ -193,7 +246,11 @@ public:
             processes::loadDeepEtchCursor(head,style,k,result.deepCursor_);
             if(style!=deepStyle(result.mode_)||k!=result.deepKnobs())throw std::runtime_error("deep phase identity disagrees with session");
         }
+        unsigned surfacePhase=0;std::uint64_t a=0,b=0;
+        if(version==4&&(!(head>>surfacePhase>>a>>b)||surfacePhase>3||
+            (!surfacePhase&&(a||b))||(surfacePhase&&result.mode_!=Mode::ALD)))throw std::runtime_error("invalid pending coating header");
         result.lab_=Lab::load(head);
+        if(surfacePhase)result.restoreSurface(surfacePhase,a,b);
         if(deepMode(result.mode_))result.verifyDeepHistory();
         if(result.lab_.controls()!=result.effective())throw std::runtime_error("session controls do not match retained model");
         legacy=false;return result;

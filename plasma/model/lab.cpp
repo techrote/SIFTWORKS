@@ -166,6 +166,7 @@ Delta Lab::step(const SourceProfile& p){
     const auto n=std::min<std::uint64_t>(packetLimit(controls_,p),etch?etchRemaining():filmRemaining());
     // Commit capacity before physical mutation (avoid state/history divergence).
     if(history_.size()==history_.capacity()) history_.reserve(std::max<std::size_t>(1,history_.size()*2));
+    identity_.value=std::make_shared<const char>(0);
     for(std::uint64_t i=0;i<n;i++){
         ++d.emitted;
         const bool direct=draw(100)<p.directFraction;
@@ -194,7 +195,33 @@ Delta Lab::step(const SourceProfile& p){
     ledger_.escaped+=d.escaped;ledger_.blocked+=d.blocked;ledger_.rejected+=d.rejected;
     ++ticks_;history_.push_back({controls_,p,d});return d;
 }
-void Lab::reset(){current_=reference_;ledger_={};ticks_=0;rng_=initialSeed_;history_.clear();}
+std::uint64_t Lab::surfaceRemainingA() const {
+    std::uint64_t used=0;for(const auto& e:history_)used+=e.emittedA;return 12000-used;
+}
+std::uint64_t Lab::surfaceCycles() const {
+    return std::count_if(history_.begin(),history_.end(),[](const auto& e){return e.surfaceCommit;});
+}
+Delta Lab::commitSurface(Revision token,const Section& start,const std::vector<std::size_t>& indices,
+                         std::uint64_t a,std::uint64_t activated,std::uint64_t b){
+    if(token!=revision()||start!=current_)throw std::invalid_argument("stale surface transaction");
+    if(a>surfaceRemainingA()||b>filmRemaining()||a>4096||b>4096||activated>a||
+       indices.size()>activated||indices.size()>b||ticks_>=maxTicks)
+        throw std::invalid_argument("surface transaction stock or history limit");
+    auto next=current_;
+    for(auto i:indices){
+        if(i>=next.cells.size()||next.cells[i]!=Material::Empty)throw std::invalid_argument("invalid surface proposal");
+        next.cells[i]=Material::Film;if(!next.damage.empty())next.damage[i]=0;
+    }
+    SourceProfile p;p.packetsPerStep=4096;p.etchYield.fill(0);p.depositYield=100;
+    Delta d;d.emitted=b;d.deposited=indices.size();d.rejected=b-d.deposited;
+    if(history_.size()==history_.capacity())history_.reserve(std::max<std::size_t>(1,history_.size()*2));
+    auto newIdentity=std::make_shared<const char>(0);
+    history_.push_back({{Operation::Deposit,100,0,0},p,d,true,a,activated});
+    current_=std::move(next);identity_.value=std::move(newIdentity);
+    ledger_.emittedFilm+=b;ledger_.acceptedFilm+=d.deposited;ledger_.added[id(Material::Film)]+=d.deposited;
+    ledger_.rejected+=d.rejected;++ticks_;return d;
+}
+void Lab::reset(){identity_.value=std::make_shared<const char>(0);current_=reference_;ledger_={};ticks_=0;rng_=initialSeed_;history_.clear();}
 Diagnostics Lab::diagnostics()const{
     Diagnostics d;d.occupancy=current_.count(); d.removed=ledger_.removed;d.added=ledger_.added;
     int minTop=current_.height,maxTop=0,minSub=current_.height,maxSub=0;
@@ -247,7 +274,7 @@ bool Lab::balanced()const{
 void Lab::save(std::ostream& out)const{
     const bool hasDamage=!reference_.damage.empty()||!current_.damage.empty()||
         std::any_of(history_.begin(),history_.end(),[](const HistoryEntry& e){return std::any_of(e.profile.damageBonus.begin(),e.profile.damageBonus.end(),[](auto v){return v!=0;});});
-    const unsigned version=hasDamage?2:1;
+    const unsigned version=surfaceCycles()?3:hasDamage?2:1;
     out<<"SIFT_PLASMA "<<version<<'\n'<<initialSeed_<<' '<<rng_<<' '<<etchStock_<<' '<<filmStock_<<' '<<ticks_<<'\n';
     writeControls(out,controls_);out<<'\n';writeSection(out,reference_,version);writeSection(out,current_,version);
     out<<ledger_.emittedEtch<<' '<<ledger_.emittedFilm<<' '<<ledger_.acceptedEtch<<' '<<ledger_.acceptedFilm<<' '
@@ -257,20 +284,22 @@ void Lab::save(std::ostream& out)const{
     out<<'\n';
     for(const auto& e:history_){
         writeControls(out,e.controls);writeProfile(out,e.profile,version);
-        const auto& d=e.delta;out<<d.emitted<<' '<<d.etched<<' '<<d.deposited<<' '<<d.escaped<<' '<<d.blocked<<' '<<d.rejected<<'\n';
+        const auto& d=e.delta;out<<d.emitted<<' '<<d.etched<<' '<<d.deposited<<' '<<d.escaped<<' '<<d.blocked<<' '<<d.rejected;
+        if(version>=3)out<<' '<<e.surfaceCommit<<' '<<e.emittedA<<' '<<e.activatedA;
+        out<<'\n';
     }
     out<<"END\n";if(!out)throw std::runtime_error("snapshot write failed");
 }
 Lab Lab::load(std::istream& in){
     std::string magic;unsigned version;std::uint64_t seed,rng,etch,film,ticks;
-    require(bool(in>>magic>>version)&&magic=="SIFT_PLASMA"&&(version==1||version==2),"unknown snapshot");
+    require(bool(in>>magic>>version)&&magic=="SIFT_PLASMA"&&(version==1||version==2||version==3),"unknown snapshot");
     require(bool(in>>seed>>rng>>etch>>film>>ticks)&&rng&&ticks<=maxTicks,"invalid snapshot header");
     const auto ctl=readControls(in);auto original=readSection(in,version);auto live=readSection(in,version);
     Lab lab(std::move(original),seed,etch,film);lab.current_=std::move(live);lab.controls_=ctl;lab.rng_=rng;lab.ticks_=ticks;
     auto& l=lab.ledger_;require(bool(in>>l.emittedEtch>>l.emittedFilm>>l.acceptedEtch>>l.acceptedFilm>>l.escaped>>l.blocked>>l.rejected),"invalid ledger");
     for(auto& n:l.removed)require(bool(in>>n),"invalid removal ledger");
     for(auto& n:l.added)require(bool(in>>n),"invalid addition ledger");
-    lab.history_.reserve(static_cast<std::size_t>(ticks));Ledger sums{};
+    lab.history_.reserve(static_cast<std::size_t>(ticks));Ledger sums{};std::uint64_t totalA=0;
     for(std::uint64_t i=0;i<ticks;i++){
         auto c=readControls(in);auto p=readProfile(in,version);Delta d;
         require(bool(in>>d.emitted>>d.etched>>d.deposited>>d.escaped>>d.blocked>>d.rejected),"invalid history");
@@ -281,7 +310,18 @@ Lab Lab::load(std::istream& in){
         require(isEtch?d.deposited==0:d.etched==0,"invalid history operation");
         if(isEtch)sums.emittedEtch+=d.emitted;else sums.emittedFilm+=d.emitted;
         sums.acceptedEtch+=d.etched;sums.acceptedFilm+=d.deposited;sums.escaped+=d.escaped;sums.blocked+=d.blocked;sums.rejected+=d.rejected;
-        lab.history_.push_back({c,p,d});
+        HistoryEntry e{c,p,d};
+        if(version>=3){
+            unsigned surface;
+            require(bool(in>>surface>>e.emittedA>>e.activatedA)&&surface<=1,"invalid surface history");
+            e.surfaceCommit=surface!=0;
+            require(e.surfaceCommit?(!isEtch&&c.source==100&&p.depositMaterial==Material::Film&&
+                e.emittedA<=4096&&e.activatedA<=e.emittedA&&d.deposited<=e.activatedA&&
+                d.emitted==d.deposited+d.rejected&&totalA+e.emittedA<=12000):
+                (!e.emittedA&&!e.activatedA),"unbalanced surface history");
+            totalA+=e.emittedA;
+        }
+        lab.history_.push_back(e);
     }
     require(bool(in>>magic)&&magic=="END","missing end");
     in>>std::ws;require(in.eof(),"trailing snapshot data");
