@@ -10,6 +10,7 @@
 #include "export_blender.h"
 #include "export_skins.h"
 #include "scene.h"
+#include "siftworks.h"
 #include "split.h"
 #include "surface.h"
 #include "timeline.h"
@@ -155,6 +156,10 @@ struct App : ProjectSettings {
     ViewerPlan pendingPlan;
     uint32_t initialMask = 0;
     Scene scene;
+    bool siftworksMode = false;
+    sift::Run siftRun;
+    std::vector<ParticleSample> siftGrains;
+    double siftSampleAt = 0;
     Sim sim;
     Timeline timeline{sim};
     std::string noFrames;                  // why it keeps none
@@ -229,6 +234,118 @@ struct App : ProjectSettings {
     ~App() {
         sim.finish();
         if (renderer) renderer->closeWindow();
+    }
+
+
+    void loadSiftworks() {
+        auto room = sift::splitHopper();
+        const auto count = uint32_t(room.scene.pos.size());
+        const auto capacity = std::max(count, 8192u);
+        allocate(capacity, false);
+        renderer->setColliders({});
+        sim.load(room.scene, true, {capacity, false, sift::steelRadius});
+        scene = std::move(room.scene);
+        substeps = scene.substeps;
+        rMax = sift::steelRadius;
+        initialMask = usedMask = (1u << scene.matCount) - 1;
+        linkMask = 0;
+        sift::roomParams(scene, params);
+        siftRun.reset(room.stock);
+        cam.target = scene.focus;
+        cam.dist = scene.distance;
+        cam.yaw = .24f;
+        cam.pitch = .25f;
+        paused = false;
+    }
+
+    void retrySiftworks() {
+        renderer->waitDrawn();
+        sim.reset();
+        siftRun.reset(siftRun.charge);
+        sift::roomParams(scene, params);
+        siftSampleAt = simulated = 0;
+        clock = {};
+        paused = false;
+    }
+
+    void readSiftworks() {
+        const double seconds = simulated / 60.;
+        const auto elapsed = seconds - siftSampleAt;
+        if (elapsed < sift::samplePeriod || sim.busy()) return;
+        sim.snapshot(siftGrains);
+        siftRun.observe(siftGrains, float(std::min(elapsed, 2. * sift::samplePeriod)));
+        siftSampleAt = seconds;
+        if (siftRun.phase == sift::Phase::Complete || siftRun.phase == sift::Phase::Failed) paused = true;
+    }
+
+    void siftworksKeys() {
+        if (ImGui::GetIO().WantCaptureKeyboard) return;
+        if (ImGui::IsKeyPressed(ImGuiKey_R, false)) retrySiftworks();
+        if (siftRun.phase == sift::Phase::Complete || siftRun.phase == sift::Phase::Failed) return;
+        if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) paused = !paused;
+        if (ImGui::IsKeyPressed(ImGuiKey_1, false)) siftRun.target.gate[0] = siftRun.target.gate[0] ? 0.f : 1.f;
+        if (ImGui::IsKeyPressed(ImGuiKey_2, false)) siftRun.target.gate[1] = siftRun.target.gate[1] ? 0.f : 1.f;
+        if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) siftRun.target.angle = sift::tilt;
+        if (ImGui::IsKeyPressed(ImGuiKey_W, false)) siftRun.target.angle = 0.f;
+        if (ImGui::IsKeyPressed(ImGuiKey_E, false)) siftRun.target.angle = -sift::tilt;
+    }
+
+    void siftworksPanel() {
+        const auto* vp = ImGui::GetMainViewport();
+        const float width = std::min(vp->Size.x * .42f, std::max(ui::px(302), 220.f));
+        area = {0, 0, vp->Size.x - width, vp->Size.y};
+        renderer->setArea(area);
+        ImGui::SetNextWindowPos({vp->Pos.x + area.width, vp->Pos.y});
+        ImGui::SetNextWindowSize({width, vp->Size.y});
+        ImGui::Begin("##siftworks", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
+                    ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::TextColored({.94f, .66f, .26f, 1}, "SIFTWORKS   /   BAY 01");
+        ImGui::Separator();
+        ImGui::TextUnformatted("THE SPLIT HOPPER");
+        ImGui::TextWrapped("Send citron sand into the west bin and cobalt grit into the east bin. Tilt, pour, then watch it settle.");
+        ImGui::Spacing();
+        const auto phase = siftRun.phase;
+        const bool ended = phase == sift::Phase::Complete || phase == sift::Phase::Failed;
+        if (phase == sift::Phase::Ready) ImGui::TextUnformatted("Ready: gate movement starts the clock");
+        else if (phase == sift::Phase::Complete) ImGui::TextColored({.55f,.89f,.55f,1}, "SHIFT COMPLETE");
+        else if (phase == sift::Phase::Failed) ImGui::TextColored({.98f,.51f,.35f,1}, "TIME UP: CHECK THE BINS");
+        else ImGui::Text("%.1f s left%s", std::max(0.f, sift::roundSeconds-siftRun.elapsed), paused ? " / paused" : "");
+        if (!siftRun.valid) ImGui::TextWrapped("Sensor unavailable. No new stock credited.");
+        ImGui::BeginDisabled(ended);
+        if (ImGui::Button("West [Q]")) siftRun.target.angle = sift::tilt;
+        ImGui::SameLine();
+        if (ImGui::Button("Level [W]")) siftRun.target.angle = 0.f;
+        ImGui::SameLine();
+        if (ImGui::Button("East [E]")) siftRun.target.angle = -sift::tilt;
+        ImGui::EndDisabled();
+        ImGui::Text("Chute: %+.0f deg", siftRun.actuators.at.angle * 57.29578f);
+        for (int i = 0; i < 2; ++i) {
+            ImGui::Separator();
+            ImGui::PushID(i);
+            const ImVec4 ink = i ? ImVec4(.32f,.67f,1.f,1.f) : ImVec4(1.f,.75f,.33f,1.f);
+            ImGui::TextColored(ink, "%s", i ? "COBALT GRIT  /  EAST" : "CITRON SAND  /  WEST");
+            ImGui::BeginDisabled(ended);
+            ImGui::SetNextItemWidth(-1);
+            ImGui::SliderFloat(i ? "##gate2" : "##gate1", &siftRun.target.gate[i], 0.f, 1.f,
+                i ? "Gate 2 request: %.2f" : "Gate 1 request: %.2f");
+            ImGui::EndDisabled();
+            auto& c = siftRun.counts[i];
+            ImGui::Text("Gate %.0f%%  /  Settled %u of %u", siftRun.actuators.at.gate[i] * 100.f, c.correct, siftRun.quota(i));
+            const float progress = siftRun.quota(i) ? float(c.correct) / siftRun.quota(i) : 0.f;
+            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ink);
+            ImGui::ProgressBar(std::min(1.f, progress), {-1,0}, "");
+            ImGui::PopStyleColor();
+            ImGui::Text("Held %u  Other flow %u", c.hopper, c.moving);
+            ImGui::Text("Wrong bin %u  Spill %u", c.wrong, c.spill);
+            ImGui::PopID();
+        }
+        ImGui::BeginDisabled(ended);
+        if (ImGui::Button(paused ? "Resume [Space]" : "Pause [Space]")) paused = !paused;
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Retry [R]")) retrySiftworks();
+        ImGui::TextWrapped("1/2: toggle gates. Right-drag: orbit. Scroll: zoom. At most 10% of each charge in the wrong bin.");
+        ImGui::End();
     }
 
     // Material slots that can have a surface around them
@@ -1090,7 +1207,8 @@ struct App : ProjectSettings {
     void simulate(int steps, bool live = false) {   // live: sim.work() does the rest
         if (editing || !steps) return;
         simulated += double(steps) / substeps;
-        if (!scene.grips.empty()) pullGrips(scene, params, pulled, pullSpeed, steps);
+        if (siftworksMode) siftRun.step(params, steps * params.dt);
+        else if (!scene.grips.empty()) pullGrips(scene, params, pulled, pullSpeed, steps);
         shareSettings();
         if (custom) run.advance(sim, params, steps, substeps, live);
         else if (live) sim.begin(params, steps);
@@ -1328,6 +1446,7 @@ struct App : ProjectSettings {
         float limit = share;
         for (bool begun = false;;) {
             if (sim.busy() && !sim.work(limit - spent())) break;
+            if (siftworksMode) readSiftworks();
             useClick();
             const SimStats s = sim.stats();
             if (s.gpuSubsteps) clock.measure(s.gpuMs / s.gpuSubsteps);
@@ -1465,7 +1584,7 @@ struct App : ProjectSettings {
         float ty = std::tan(v.fovY / 2), tx = ty * at.width / at.height;
         Vec3 ray = normalize(v.fwd + v.right * ((2 * (io.MousePos.x - at.x) / at.width - 1) * tx) +
                              v.up * ((1 - 2 * (io.MousePos.y - at.y) / at.height) * ty));
-        if (editing) return;
+        if (editing || siftworksMode) return;
         aim = {v.eye, v.fwd, ray};
         if (ImGui::IsMouseClicked(0) && !io.WantCaptureMouse && player.live) userInteraction = clicked = true;
         if (!io.MouseDown[0]) clicked = holding = params.ball = false;
@@ -1739,6 +1858,7 @@ struct App : ProjectSettings {
     }
 
     void keys() {
+        if (siftworksMode) { siftworksKeys(); return; }
         const ImGuiIO& io = ImGui::GetIO();
         if (io.WantCaptureKeyboard) return;
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S,false)) {
@@ -1776,6 +1896,7 @@ struct App : ProjectSettings {
     // ---- around the 3D view: menus, status bar and docked panels
 
     void dock(float fps) {
+        if (siftworksMode) return;
         menus();
         statusBar(fps);
         const ImGuiID id = ImGui::GetID("dock");
@@ -2012,6 +2133,7 @@ struct App : ProjectSettings {
 
     // Everything but the bars. The mouse has been used in the 3D view by now
     void panels(float drawMs) {
+        if (siftworksMode) { siftworksPanel(); return; }
         const int objects = (int)editor.setup.objects.size();
         if ((sel.kind == Selection::Material && (editing || sel.index >= scene.matCount || !(usedMask >> sel.index & 1))) ||
             (sel.kind == Selection::Object && (!custom || sel.index >= objects))) sel = {};
@@ -2663,12 +2785,13 @@ int wmain(int argc, wchar_t** argv) try {
     int width = 1920, height = 1080, preset = 0, grains = 250000, colorMode = 0, demo = 0, stress = 0, split = 1;
     float yaw = 0.6f, pitch = 0.42f, zoom = 1.0f, scale = 1.0f, uiScale = 1.0f;
     bool panel = true, surfaces = false, keepFrames = true;
-    bool lowMemory = false, grainsSet = false, scaleSet = false;
+    bool lowMemory = false, grainsSet = false, scaleSet = false, siftworksMode = false;
     double frame = -1;
     for (int i = 1; i + 1 < argc; i += 2) {
         std::string k = utf8(argv[i]), value = utf8(argv[i+1]);
         const char* v = value.c_str();
-        if (k == "--shot") shot = v;
+        if (k == "--siftworks") siftworksMode = atoi(v) != 0;
+        else if (k == "--shot") shot = v;
         else if (k == "--export-blend") output.destination=argv[i+1];
         else if (k == "--blender") output.executable=argv[i+1];
         else if (k == "--blend-frames") output.frames=atoi(v);
@@ -2700,6 +2823,16 @@ int wmain(int argc, wchar_t** argv) try {
         else if (k == "--surfaces") surfaces = atoi(v) != 0;
         else if (k == "--split") split = std::clamp(atoi(v), 1, Split::kMost);
         else { fprintf(stderr, "Unknown option %s\n", k.c_str()); return 1; }
+    }
+
+    if (siftworksMode) {
+        if (!openFile.empty() || !imports.empty() || !saveFile.empty() || !shot.empty() || stress || demo ||
+            !output.destination.empty() || frame >= 0) {
+            fprintf(stderr, "The SIFTWORKS game mode cannot be combined with editor, export, or benchmark inputs.\n");
+            return 1;
+        }
+        title = "SIFTWORKS - The Split Hopper";
+        lowMemory = true;
     }
 
     setFatalQuiet(!shot.empty() || stress);
@@ -2738,7 +2871,7 @@ int wmain(int argc, wchar_t** argv) try {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     io.ConfigWindowsMoveFromTitleBarOnly = true;
-    const std::string layoutFile = window && !stress ? layoutPath() : "";   // tests always start from the usual layout
+    const std::string layoutFile = window && !stress && !siftworksMode ? layoutPath() : "";   // tests always start from the usual layout
     io.IniFilename = layoutFile.empty() ? nullptr : layoutFile.c_str();
     if (window) ImGui_ImplGlfw_InitForVulkan(window, true);
 
@@ -2754,21 +2887,25 @@ int wmain(int argc, wchar_t** argv) try {
         CloseHandle(sem);
 #endif
         app->renderer = &ren;
+        app->siftworksMode = siftworksMode;
         app->window = window;
         app->title = title;
         app->canMap = hw.gpu.canMapHostMemory;
         app->preset = (Preset)preset;
         app->automaticLowMemory = memory.low;
         app->color = (ColorMode)colorMode;
-        app->surfaces = surfaces;
-        app->split = split;
-        app->keepFrames = keepFrames;
+        app->surfaces = surfaces && !siftworksMode;
+        app->split = siftworksMode ? 1 : split;
+        app->keepFrames = keepFrames && !siftworksMode;
         if (scaleSet) app->renderScale = scale;
         app->rememberSwitches();
         // Read the preference before allocating the first scene. A command-line request is temporary.
         if (io.IniFilename) ImGui::LoadIniSettingsFromDisk(io.IniFilename);
         app->memory.low = lowMemory || app->lowMemorySetting.value_or(memory.low);
-        if (!openFile.empty()) {
+        if (siftworksMode) {
+            ren.prepareShadows(app->memory.shadowSize());
+            app->loadSiftworks();
+        } else if (!openFile.empty()) {
             ren.prepareShadows(app->memory.shadowSize());
             app->openProject(openFile);
         } else if (imports.empty()) {
@@ -2802,7 +2939,7 @@ int wmain(int argc, wchar_t** argv) try {
             if (!app->buildParticles()) fatal("%s",app->warning.c_str());
             app->paused=false;
         }
-        if (openFile.empty()) {
+        if (openFile.empty() && !siftworksMode) {
             app->cam.yaw = yaw;
             app->cam.pitch = pitch;
             app->cam.dist *= zoom;
@@ -2812,6 +2949,7 @@ int wmain(int argc, wchar_t** argv) try {
             glfwSetWindowUserPointer(window, app.get());
             glfwSetDropCallback(window, [](GLFWwindow* w, int count, const char** paths) {
                 auto* state=static_cast<App*>(glfwGetWindowUserPointer(w));
+                if (state->siftworksMode) return;
                 for (int i=0; i<count; ++i) state->dropped.push_back(std::filesystem::u8path(paths[i]));
             });
             app->settle(0);

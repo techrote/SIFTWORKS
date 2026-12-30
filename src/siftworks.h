@@ -1,0 +1,218 @@
+// GPL-3.0-only. See LICENSING.md for the section 7 runtime linking permission.
+#pragma once
+#include "sim.h"
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <span>
+
+namespace sift {
+constexpr float grainRadius = .010f, steelRadius = .014f;
+constexpr float dwell = .30f, samplePeriod = .125f, roundSeconds = 42.f;
+constexpr float tilt = .59f, chuteY = .78f, gateY = 1.17f;
+constexpr float gateDepth = .36f, gateTravel = .39f;
+struct Rect {
+    float left, right, bottom, top, front, back;
+    bool contains(Vec3 p) const {
+        return p.x >= left && p.x <= right && p.y >= bottom && p.y <= top && p.z >= front && p.z <= back;
+    }
+};
+constexpr std::array<Rect, 2> bins{{
+    {-1.19f, -.53f, 0.f, .26f, -.425f, .425f},
+    { .53f, 1.19f, 0.f, .26f, -.425f, .425f}
+}};
+constexpr Rect retained{-.34f, .34f, 1.16f, 1.54f, -.355f, .355f};
+
+struct Targets {
+    std::array<float, 2> gate{};
+    float angle = 0;
+};
+struct Actuators {
+    Targets at{};
+    static float travel(float value, float target, float limit) {
+        return value + std::clamp(target - value, -limit, limit);
+    }
+    void advance(const Targets& request, SimParams& p, float dt) {
+        for (int i = 0; i < 2; ++i) {
+            at.gate[i] = travel(at.gate[i], std::clamp(request.gate[i], 0.f, 1.f), dt * 1.9f);
+            const float side = i ? 1.f : -1.f;
+            p.grips[i] = {{0.f, gateY, side * (gateDepth / 2 + gateTravel * at.gate[i])}, {0, 0, 0, 1}};
+        }
+        at.angle = travel(at.angle, std::clamp(request.angle, -tilt, tilt), dt * 1.75f);
+        p.grips[2] = {{0, chuteY, 0}, {0, 0, std::sin(at.angle * .5f), std::cos(at.angle * .5f)}};
+        p.gripCount = 3;
+    }
+};
+
+struct Room { Scene scene; std::array<unsigned, 2> stock; };
+inline Room splitHopper() {
+    Room room{};
+    Scene& s = room.scene;
+    s.boxMin = {-1.43f, 0.f, -.68f};
+    s.boxMax = { 1.43f, 1.64f, .68f};
+    s.focus = {0, .65f, 0};
+    s.distance = 3.65f;
+    s.substeps = 16;
+    s.matCount = 4;
+    s.matName[0] = "Citron sand";
+    s.matName[1] = "Cobalt grit";
+    s.matName[2] = "Cast frame";
+    s.matName[3] = "Actuator";
+    auto material = [&](int slot, float r, float g, float b, float friction, float rolling) {
+        auto& m = s.mat[slot];
+        m.color[0] = r; m.color[1] = g; m.color[2] = b;
+        m.friction = friction; m.rolling = rolling;
+    };
+    material(0, .97f, .67f, .19f, .23f, .018f);
+    material(1, .12f, .55f, .91f, .48f, .14f);
+    material(2, .22f, .29f, .34f, .32f, .0f);
+    material(3, .68f, .40f, .19f, .28f, .0f);
+    SimParams p;
+    Actuators{}.advance({}, p, 0);
+    s.grips.assign(p.grips, p.grips + p.gripCount);
+    uint32_t rng = 17;
+    auto add = [&](float x, float y, float z, float r, unsigned mat, unsigned flags) {
+        s.pos.push_back({x,y,z,r});
+        s.vel.push_back({});
+        rng = rng * 1664525u + 1013904223u;
+        s.phase.push_back(makePhase(mat, flags, rng >> 16));
+        s.source.push_back(mat + 1);
+    };
+    // Stock first. Sim::load assigns consecutive IDs starting at 1.
+    for (unsigned m = 0; m != 2; ++m) {
+        const float side = m ? 1.f : -1.f;
+        for (int y = 0; y < 9; ++y)
+            for (int x = -12; x <= 12; ++x)
+                for (int z = 2; z <= 14; ++z) {
+                    add(x * .0215f, 1.205f + y * .0215f, side * (z * .022f), grainRadius, m, 0);
+                    ++room.stock[m];
+                }
+    }
+    // Samples of kinematic hardware are ordinary native sphere contacts.
+    // Spacing is smaller than the combined stock/steel radii. No animated
+    // visual-only collider and no simulation clock performing the sort.
+    constexpr float pitch = .021f;
+    auto panel = [&](Vec3 a, Vec3 u, Vec3 v, unsigned flags) {
+        auto len = [](Vec3 d) { return std::sqrt(d.x*d.x + d.y*d.y + d.z*d.z); };
+        const int nu = std::max(1, int(std::ceil(len(u) / pitch)));
+        const int nv = std::max(1, int(std::ceil(len(v) / pitch)));
+        for (int j = 0; j < nv; ++j)
+            for (int i = 0; i < nu; ++i) {
+                const float x = (i + .5f) / nu, y = (j + .5f) / nv;
+                add(a.x + u.x*x + v.x*y, a.y + u.y*x + v.y*y, a.z + u.z*x + v.z*y,
+                    steelRadius, flags == kFlagPinned ? 2u : 3u, flags);
+            }
+    };
+    const unsigned fixed = kFlagPinned;
+    // Twin feed cells share a cast central divider and have independent gates.
+    for (float z : {-.36f, 0.f, .36f})
+        panel({-.34f,1.176f,z},{.68f,0,0},{0,.30f,0},fixed);
+    for (float x : {-.34f,.34f})
+        panel({x,1.176f,-.36f},{0,0,.72f},{0,.30f,0},fixed);
+    for (unsigned i = 0; i < 2; ++i)
+        panel({-.35f,gateY,i ? 0.f : -.36f},{.70f,0,0},{0,0,.36f},heldBy(i));
+
+    panel({-.74f,chuteY,-.425f},{1.48f,0,0},{0,0,.85f},heldBy(2));
+    for (float z : {-.435f,.435f})
+        panel({-.74f,chuteY+.021f,z},{1.48f,0,0},{0,.107f,0},heldBy(2));
+    // Cast supports stay beside (not underneath) the landing envelope.
+    for (float z : {-.50f,.50f})
+        panel({-.073f,.025f,z},{.146f,0,0},{0,.72f,0},fixed);
+
+    for (auto bin : bins) {
+        const float width = bin.right - bin.left, depth = bin.back - bin.front;
+        for (float z : {bin.front,bin.back})
+            panel({bin.left,.013f,z},{width,0,0},{0,bin.top-.013f,0},fixed);
+        for (float x : {bin.left,bin.right})
+            panel({x,.013f,bin.front},{0,0,depth},{0,bin.top-.013f,0},fixed);
+    }
+    return room;
+}
+
+struct Count { unsigned correct = 0, wrong = 0, hopper = 0, spill = 0, moving = 0; };
+enum class Phase { Ready, Running, Complete, Failed };
+class Run {
+public:
+    Targets target{};
+    Actuators actuators{};
+    std::array<Count, 2> counts{};
+    std::array<unsigned, 2> charge{};
+    Phase phase = Phase::Ready;
+    float elapsed = 0.f;
+    bool valid = true;
+
+    void reset(std::array<unsigned, 2> stock) {
+        *this = {};
+        charge = stock;
+        paths.resize(size_t(stock[0]) + stock[1] + 1);
+        for (int i = 0; i < 2; ++i) counts[i].hopper = charge[i];
+    }
+    unsigned quota(unsigned m) const {
+        return (charge[m] * 82 + 99) / 100;
+    }
+    void step(SimParams& p, float dt) {
+        const bool ended = phase == Phase::Complete || phase == Phase::Failed;
+        if (phase == Phase::Ready && (target.gate[0] > 0 || target.gate[1] > 0)) phase = Phase::Running;
+        if (phase == Phase::Running) elapsed += dt;
+        actuators.advance(ended ? Targets{} : target, p, dt);
+    }
+    void observe(std::span<const ParticleSample> grains, float dt) {
+        if (phase == Phase::Complete || phase == Phase::Failed) return;
+        if (!(dt > 0.f) || paths.empty()) return;
+        std::array<Count, 2> next{};
+        const auto total = charge[0] + charge[1];
+        unsigned seen = 0;
+        bool ok = true;
+        for (auto& path : paths) path.seen = false;
+        for (const auto& g : grains) {
+            if (g.material >= 2) continue;
+            if (g.id == 0 || g.id > total || (g.id <= charge[0] ? 0u : 1u) != g.material) { ok = false; continue; }
+            auto& path = paths[g.id];
+            if (path.seen) { ok = false; continue; }
+            path.seen = true;
+            ++seen;
+            auto& c = next[g.material];
+            const auto v = g.velocity;
+            const bool slow = v.x*v.x + v.y*v.y + v.z*v.z <= .18f*.18f;
+            const int bin = bins[0].contains(g.position) ? 0 : bins[1].contains(g.position) ? 1 : -1;
+            if (bin < 0 || !slow) {
+                path.still = 0.f;
+                path.bin = -1;
+            } else {
+                // The interval before a grain's first observed landing does not count.
+                path.still = path.bin == bin ? std::min(dwell, path.still + dt) : 0.f;
+                path.bin = bin;
+            }
+            if (path.still >= dwell) {
+                if (bin == int(g.material)) ++c.correct;
+                else ++c.wrong;
+            } else if (retained.contains(g.position)) ++c.hopper;
+            else if (slow && bin < 0 && g.position.y < .085f) ++c.spill;
+            else ++c.moving;
+        }
+        valid = ok && seen == total;
+        if (!valid) {
+            // Never award progress from a partial or corrupt readback.
+            for (auto& path : paths) { path.bin = -1; path.still = 0; }
+            return;
+        }
+        counts = next;
+        if (phase != Phase::Running) return;
+        const bool made = charge[0] && charge[1] && counts[0].correct >= quota(0) && counts[1].correct >= quota(1);
+        const bool clean = counts[0].wrong * 10 <= charge[0] && counts[1].wrong * 10 <= charge[1];
+        if (made && clean) phase = Phase::Complete;
+        else if (elapsed >= roundSeconds) phase = Phase::Failed;
+    }
+
+private:
+    struct Path { int bin = -1; float still = 0.f; bool seen = false; };
+    std::vector<Path> paths;
+};
+
+inline void roomParams(const Scene& scene, SimParams& p) {
+    p = {};
+    p.boxMin = scene.boxMin; p.boxMax = scene.boxMax;
+    p.dt = 1.f / (60.f * scene.substeps);
+    std::copy_n(scene.mat, kMaxMaterials, p.mat);
+}
+}

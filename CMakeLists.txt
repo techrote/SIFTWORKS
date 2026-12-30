@@ -72,6 +72,13 @@ else()
 endif()
 target_include_directories(sim PUBLIC src)
 
+add_executable(siftworks-check src/siftworks_test.cpp)
+add_test(NAME siftworks-host COMMAND siftworks-check)
+add_executable(siftworks-native src/siftworks_gpu.cpp)
+target_link_libraries(siftworks-native PRIVATE sim)
+# Run explicitly while tuning the first room on a real CUDA/HIP device.
+# Keep this distinct from stock Granularity's unmodified solver tests.
+
 add_executable(sand-bench src/bench.cpp)
 target_link_libraries(sand-bench PRIVATE sim)
 
