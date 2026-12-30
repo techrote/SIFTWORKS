@@ -21,18 +21,22 @@ constexpr std::array<Rect, 2> bins{{
     {-1.19f, -.53f, 0.f, .26f, -.425f, .425f},
     { .53f, 1.19f, 0.f, .26f, -.425f, .425f}
 }};
+constexpr float bufferHeight=.67f;
+constexpr std::array<Rect,2> finalBins{{{-1.32f,-.40f,0,.26f,-.53f,.53f},{.40f,1.32f,0,.26f,-.53f,.53f}}};
+inline Rect raised(Rect b){ b.bottom+=bufferHeight; b.top+=bufferHeight; return b; }
 constexpr Rect retained{-.34f, .34f, 1.16f, 1.54f, -.355f, .355f};
 
 struct Targets {
     std::array<float, 2> gate{};
     float angle = 0;
+    std::array<float, 2> discharge{};
 };
 struct Actuators {
     Targets at{};
     static float travel(float value, float target, float limit) {
         return value + std::clamp(target - value, -limit, limit);
     }
-    void advance(const Targets& request, SimParams& p, float dt) {
+    void advance(const Targets& request, SimParams& p, float dt, bool transfer=false) {
         for (int i = 0; i < 2; ++i) {
             at.gate[i] = travel(at.gate[i], std::clamp(request.gate[i], 0.f, 1.f), dt * 1.9f);
             const float side = i ? 1.f : -1.f;
@@ -41,6 +45,15 @@ struct Actuators {
         at.angle = travel(at.angle, std::clamp(request.angle, -tilt, tilt), dt * 1.75f);
         p.grips[2] = {{0, chuteY, 0}, {0, 0, std::sin(at.angle * .5f), std::cos(at.angle * .5f)}};
         p.gripCount = 3;
+        if(transfer) {
+            for(int i=0;i<3;++i) p.grips[i].center.y+=bufferHeight;
+            for(int i=0;i<2;++i){
+                at.discharge[i]=travel(at.discharge[i],std::clamp(request.discharge[i],0.f,1.f),dt*1.9f);
+                const float side=i?1.f:-1.f;
+                p.grips[i+3]={{side*(.86f-.76f*at.discharge[i]),bufferHeight+.006f,0},{0,0,0,1}};
+            }
+            p.gripCount=5;
+        }
     }
 };
 
@@ -129,7 +142,43 @@ inline Room splitHopper() {
     return room;
 }
 
-struct Count { unsigned correct = 0, wrong = 0, hopper = 0, spill = 0, moving = 0; };
+// Transfer Hall preserves the original Split Hopper and raises its sorting
+// stage over two real bottom-discharge buffers and wider dispatch receivers.
+inline Room transferHall() {
+    Room r=splitHopper(); Scene& s=r.scene;
+    for(auto& p:s.pos) p.y+=bufferHeight;
+    s.boxMax.y+=bufferHeight;
+    s.focus.y+=bufferHeight*.5f;
+    s.distance+=.8f;
+    SimParams p{}; Actuators{}.advance({},p,0,true);
+    s.grips.assign(p.grips,p.grips+p.gripCount);
+    auto panel=[&](Vec3 a,Vec3 u,Vec3 v,unsigned flags){
+        auto len=[](Vec3 d){return std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);};
+        int nu=std::max(1,int(std::ceil(len(u)/.021f))),nv=std::max(1,int(std::ceil(len(v)/.021f)));
+        for(int j=0;j<nv;++j)for(int i=0;i<nu;++i){
+            float x=(i+.5f)/nu,y=(j+.5f)/nv;
+            unsigned m=flags==kFlagPinned?2:3;
+            s.pos.push_back({a.x+u.x*x+v.x*y,a.y+u.y*x+v.y*y,a.z+u.z*x+v.z*y,steelRadius});
+            s.vel.push_back({}); s.phase.push_back(makePhase(m,flags,0)); s.source.push_back(m+1);
+        }
+    };
+    for(int i=0;i<2;++i){
+        auto b=bins[i];
+        // Entire sliding buffer floor moves using a native grip, no teleport.
+        panel({b.left-.013f,bufferHeight+.006f,b.front-.012f},{b.right-b.left+.026f,0,0},{0,0,b.back-b.front+.024f},heldBy(3+i));
+        // Cast rear uprights and crossbeam carry the buffer visually and
+        // physically; outside both moving grain/plate envelopes.
+        const float outer=i?1.27f:-1.32f;
+        panel({outer,.025f,-.595f},{.05f,0,0},{0,bufferHeight+.14f,0},kFlagPinned);
+        panel({b.left,bufferHeight-.03f,-.595f},{b.right-b.left,0,0},{0,.10f,0},kFlagPinned);
+        auto f=finalBins[i]; float w=f.right-f.left,d=f.back-f.front;
+        for(float z:{f.front,f.back}) panel({f.left,.013f,z},{w,0,0},{0,f.top-.013f,0},kFlagPinned);
+        for(float x:{f.left,f.right}) panel({x,.013f,f.front},{0,0,d},{0,f.top-.013f,0},kFlagPinned);
+    }
+    panel({-.073f,.025f,-.60f},{.146f,0,0},{0,bufferHeight+.65f,0},kFlagPinned);
+    return r;
+}
+struct Count { unsigned correct = 0, wrong = 0, hopper = 0, spill = 0, moving = 0, buffer = 0, bufferWrong = 0, bypass = 0; };
 enum class Phase { Ready, Running, Complete, Failed };
 class Run {
 public:
@@ -139,11 +188,11 @@ public:
     std::array<unsigned, 2> charge{};
     Phase phase = Phase::Ready;
     float elapsed = 0.f;
-    bool valid = true;
+    bool valid = true, transfer = false;
 
-    void reset(std::array<unsigned, 2> stock) {
+    void reset(std::array<unsigned, 2> stock, bool staged=false) {
         *this = {};
-        charge = stock;
+        charge = stock; transfer=staged;
         paths.resize(size_t(stock[0]) + stock[1] + 1);
         for (int i = 0; i < 2; ++i) counts[i].hopper = charge[i];
     }
@@ -154,7 +203,7 @@ public:
         const bool ended = phase == Phase::Complete || phase == Phase::Failed;
         if (phase == Phase::Ready && (target.gate[0] > 0 || target.gate[1] > 0)) phase = Phase::Running;
         if (phase == Phase::Running) elapsed += dt;
-        actuators.advance(ended ? Targets{} : target, p, dt);
+        actuators.advance(ended ? Targets{} : target, p, dt, transfer);
     }
     void observe(std::span<const ParticleSample> grains, float dt) {
         if (phase == Phase::Complete || phase == Phase::Failed) return;
@@ -174,26 +223,32 @@ public:
             auto& c = next[g.material];
             const auto v = g.velocity;
             const bool slow = v.x*v.x + v.y*v.y + v.z*v.z <= .18f*.18f;
-            const int bin = bins[0].contains(g.position) ? 0 : bins[1].contains(g.position) ? 1 : -1;
-            if (bin < 0 || !slow) {
+            const auto& receivers=transfer?finalBins:bins;
+            const int bin = receivers[0].contains(g.position) ? 0 : receivers[1].contains(g.position) ? 1 : -1;
+            int buffer=transfer?(raised(bins[0]).contains(g.position)?0:raised(bins[1]).contains(g.position)?1:-1):-1;
+            const int resting=bin>=0?bin:(buffer>=0?buffer+2:-1);
+            if (resting < 0 || !slow) {
                 path.still = 0.f;
                 path.bin = -1;
             } else {
                 // The interval before a grain's first observed landing does not count.
-                path.still = path.bin == bin ? std::min(dwell, path.still + dt) : 0.f;
-                path.bin = bin;
+                path.still = path.bin == resting ? std::min(dwell, path.still + dt) : 0.f;
+                path.bin = resting;
+                if(transfer&&buffer==int(g.material)&&path.still>=dwell) path.buffered=true;
             }
-            if (path.still >= dwell) {
-                if (bin == int(g.material)) ++c.correct;
+            if (bin>=0 && path.still >= dwell) {
+                if (bin == int(g.material)) {if(!transfer||path.buffered) ++c.correct;else ++c.bypass;}
                 else ++c.wrong;
-            } else if (retained.contains(g.position)) ++c.hopper;
+            } else if (buffer>=0 && slow) {
+                if(buffer==int(g.material)) ++c.buffer; else ++c.bufferWrong;
+            } else if ((transfer?raised(retained):retained).contains(g.position)) ++c.hopper;
             else if (slow && bin < 0 && g.position.y < .085f) ++c.spill;
             else ++c.moving;
         }
         valid = ok && seen == total;
         if (!valid) {
             // Never award progress from a partial or corrupt readback.
-            for (auto& path : paths) { path.bin = -1; path.still = 0; }
+            for (auto& path : paths) { path.bin = -1; path.still = 0; path.buffered=false; }
             return;
         }
         counts = next;
@@ -201,11 +256,11 @@ public:
         const bool made = charge[0] && charge[1] && counts[0].correct >= quota(0) && counts[1].correct >= quota(1);
         const bool clean = counts[0].wrong * 10 <= charge[0] && counts[1].wrong * 10 <= charge[1];
         if (made && clean) phase = Phase::Complete;
-        else if (elapsed >= roundSeconds) phase = Phase::Failed;
+        else if (elapsed >= (transfer?64.f:roundSeconds)) phase = Phase::Failed;
     }
 
 private:
-    struct Path { int bin = -1; float still = 0.f; bool seen = false; };
+    struct Path { int bin = -1; float still = 0.f; bool seen = false, buffered=false; };
     std::vector<Path> paths;
 };
 

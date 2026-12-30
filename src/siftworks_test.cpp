@@ -76,6 +76,21 @@ int main() {
     run.reset({1,1});
     require(run.phase == sift::Phase::Ready && !run.elapsed && run.counts[0].hopper == 1 &&
             run.target.gate[0] == 0 && run.actuators.at.gate[0] == 0, "clean retry");
+    auto hall=sift::transferHall();
+    require(hall.scene.grips.size()==5&&hall.stock==a.stock,"transfer hall stock and independent buffer grips");
+    run.reset({1,1},true);run.target.gate={1,1};run.step(params,.1f);
+    require(params.gripCount==5&&params.grips[3].center.x<0&&params.grips[4].center.x>0,"raised physical gates");
+    std::vector<ParticleSample> staged{grain(1,0,-.81f,sift::bufferHeight+.05f),grain(2,1,.81f,.05f)};
+    for(int i=0;i<4;++i)run.observe(staged,.125f);
+    require(run.counts[0].buffer==1&&run.counts[0].correct==0&&run.counts[1].bypass==1&&run.counts[1].correct==0,"unbuffered direct bypass is not accepted");
+    run.target.discharge[0]=1;run.step(params,.4f);
+    require(params.grips[3].center.x>-.6f&&params.grips[4].center.x==.86f,"one buffer gate moves independently");
+    staged[0].position.y=.05f;staged[1].position.y=sift::bufferHeight+.05f;
+    for(int i=0;i<4;++i)run.observe(staged,.125f);
+    require(run.counts[0].correct==1&&run.counts[1].buffer==1&&run.phase==sift::Phase::Running,"physical intermediate dwell retains per-ID provenance");
+    staged[1].position.y=.05f;
+    for(int i=0;i<4;++i)run.observe(staged,.125f);
+    require(run.counts[1].correct==1&&run.phase==sift::Phase::Complete,"both staged stocks delivered");
     std::cout << "Split Hopper host checks passed (" << s.pos.size() << " scene points, " << a.stock[0] + a.stock[1]
               << " finite movable grains; GPU contact is not covered by this test).\n";
 }
