@@ -24,6 +24,8 @@ constexpr std::array<Rect, 2> bins{{
 constexpr float bufferHeight=.67f;
 constexpr float fineRadius=.008f, coarseRadius=.023f, barRadius=.011f, barPitch=.044f;
 constexpr float screenY=.79f, screenTilt=.70f;
+constexpr float reclaimLift=.32f;
+constexpr Rect reclaimReceiver{.44f,1.25f,0,.235f,-.49f,.49f};
 constexpr std::array<Rect,2> sieveBins{{{-1.17f,.40f,0,.24f,-.49f,.49f},{.44f,1.25f,0,.24f,-.49f,.49f}}};
 constexpr std::array<Rect,2> finalBins{{{-1.32f,-.40f,0,.26f,-.53f,.53f},{.40f,1.32f,0,.26f,-.53f,.53f}}};
 inline Rect raised(Rect b){ b.bottom+=bufferHeight; b.top+=bufferHeight; return b; }
@@ -34,14 +36,15 @@ struct Targets {
     float angle = 0;
     unsigned shaker = 0; // 0 off, 1 gentle, 2 boosted cleanout
     std::array<float, 2> discharge{};
+    bool reclaimOpen=false, reclaimShake=false;
 };
 struct Actuators {
     Targets at{};
-    float shakePhase=0.f, shakeStrength=0.f;
+    float shakePhase=0.f, shakeStrength=0.f, reclaimStrength=0.f, reclaimTravel=0.f;
     static float travel(float value, float target, float limit) {
         return value + std::clamp(target - value, -limit, limit);
     }
-    void advance(const Targets& request, SimParams& p, float dt, bool transfer=false, bool sieve=false) {
+    void advance(const Targets& request, SimParams& p, float dt, bool transfer=false, bool sieve=false, bool reclaim=false) {
         for (int i = 0; i < 2; ++i) {
             at.gate[i] = travel(at.gate[i], std::clamp(request.gate[i], 0.f, 1.f), dt * 1.9f);
             const float side = i ? 1.f : -1.f;
@@ -66,6 +69,16 @@ struct Actuators {
                 const float side=i?1.f:-1.f;
                 p.grips[i+3]={{side*(.86f-.76f*at.discharge[i]),bufferHeight+.006f,0},{0,0,0,1}};
             }
+            p.gripCount=5;
+        }
+        if(reclaim){
+            for(int i=0;i<3;++i)p.grips[i].center.y+=reclaimLift;
+            at.reclaimOpen=request.reclaimOpen;
+            at.reclaimShake=request.reclaimOpen&&request.reclaimShake;
+            reclaimTravel=travel(reclaimTravel,at.reclaimOpen?1.f:0.f,dt*1.8f);
+            reclaimStrength=travel(reclaimStrength,at.reclaimShake?1.f:0.f,dt*3.f);
+            p.grips[3]={{.845f+.013f*reclaimStrength*std::sin(shakePhase),reclaimLift+.035f+.012f*reclaimStrength*std::cos(shakePhase),0},{0,0,0,1}};
+            p.grips[4]={{.845f-.88f*reclaimTravel,reclaimLift-.006f,0},{0,0,0,1}};
             p.gripCount=5;
         }
     }
@@ -242,7 +255,35 @@ inline Room screenHouse() {
     }
     return r;
 }
-struct Count { unsigned correct = 0, wrong = 0, hopper = 0, spill = 0, moving = 0, buffer = 0, bufferWrong = 0, bypass = 0; };
+// The optional rework batch lifts the proven primary separator above a
+// second actual grizzly and a lower catch. A closed movable tray retains
+// rejected fines until the operator opens it; eccentric secondary motion
+// frees lodged material, without modifying IDs, radii, or contact law.
+inline Room reclaimHouse() {
+    Room r=screenHouse();auto& s=r.scene;
+    for(auto& p:s.pos)p.y+=reclaimLift;
+    s.boxMax.y+=reclaimLift;s.focus.y+=reclaimLift*.5f;s.distance+=.4f;
+    SimParams p{};Actuators{}.advance({},p,0,false,true,true);s.grips.assign(p.grips,p.grips+p.gripCount);
+    auto add=[&](float x,float y,float z,float radius,unsigned flags){unsigned mat=flags==kFlagPinned?2:3;
+        s.pos.push_back({x,y,z,radius});s.vel.push_back({});s.phase.push_back(makePhase(mat,flags,0));s.source.push_back(mat+1);};
+    auto panel=[&](Vec3 a,Vec3 u,Vec3 v,unsigned flags){
+        auto len=[](Vec3 d){return std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);};
+        int nu=std::max(1,int(std::ceil(len(u)/.019f))),nv=std::max(1,int(std::ceil(len(v)/.019f)));
+        for(int j=0;j<nv;++j)for(int i=0;i<nu;++i){float x=(i+.5f)/nu,y=(j+.5f)/nv;
+            add(a.x+u.x*x+v.x*y,a.y+u.y*x+v.y*y,a.z+u.z*x+v.z*y,steelRadius,flags);}};
+    auto left=sieveBins[0];auto right=sieveBins[1];
+    panel({left.left,reclaimLift,left.front},{left.right-left.left,0,0},{0,0,left.back-left.front},kFlagPinned);
+    // Native secondary screen rods; 22mm opening, same diameters as primary.
+    for(int i=0;i<19;++i)for(int j=-27;j<=27;++j)
+        add(.449f+i*.044f,reclaimLift+.035f,j*.018f,barRadius,heldBy(3));
+    panel({right.left-.008f,reclaimLift-.006f,right.front-.008f},{right.right-right.left+.016f,0,0},{0,0,right.back-right.front+.016f},heldBy(4));
+    for(float z:{right.front,right.back}) panel({right.left,.013f,z},{right.right-right.left,0,0},{0,reclaimLift+.04f,0},kFlagPinned);
+    for(float x:{right.left,right.right}) panel({x,.013f,right.front},{0,0,right.back-right.front},{0,reclaimLift+.04f,0},kFlagPinned);
+    // Solid supporting columns outside its moving shutter envelope.
+    for(float z:{-.57f,.57f})panel({left.left,.025f,z},{left.right-left.left,0,0},{0,reclaimLift-.03f,0},kFlagPinned);
+    return r;
+}
+struct Count { unsigned recovered = 0; unsigned correct = 0, wrong = 0, hopper = 0, spill = 0, moving = 0, buffer = 0, bufferWrong = 0, bypass = 0; };
 enum class Phase { Ready, Running, Complete, Failed };
 class Run {
 public:
@@ -252,11 +293,11 @@ public:
     std::array<unsigned, 2> charge{};
     Phase phase = Phase::Ready;
     float elapsed = 0.f;
-    bool valid = true, transfer = false, sieve = false;
+    bool valid = true, transfer = false, sieve = false, reclaim = false;
 
-    void reset(std::array<unsigned, 2> stock, bool staged=false, bool separator=false) {
+    void reset(std::array<unsigned, 2> stock, bool staged=false, bool separator=false, bool recovery=false) {
         *this = {};
-        charge = stock; transfer=staged;sieve=separator;
+        charge = stock; transfer=staged;sieve=separator;reclaim=recovery;
         paths.resize(size_t(stock[0]) + stock[1] + 1);
         for (int i = 0; i < 2; ++i) counts[i].hopper = charge[i];
     }
@@ -267,7 +308,7 @@ public:
         const bool ended = phase == Phase::Complete || phase == Phase::Failed;
         if (phase == Phase::Ready && (target.gate[0] > 0 || target.gate[1] > 0)) phase = Phase::Running;
         if (phase == Phase::Running) elapsed += dt;
-        actuators.advance(ended ? Targets{} : target, p, dt, transfer,sieve);
+        actuators.advance(ended ? Targets{} : target, p, dt, transfer,sieve,reclaim);
     }
     void observe(std::span<const ParticleSample> grains, float dt) {
         if (phase == Phase::Complete || phase == Phase::Failed) return;
@@ -288,7 +329,9 @@ public:
             const auto v = g.velocity;
             const bool slow = v.x*v.x + v.y*v.y + v.z*v.z <= .18f*.18f;
             const auto& receivers=sieve?sieveBins:(transfer?finalBins:bins);
-            const int bin = receivers[0].contains(g.position) ? 0 : receivers[1].contains(g.position) ? 1 : -1;
+            Vec3 test=g.position;if(reclaim)test.y-=reclaimLift;
+            int bin = receivers[0].contains(test) ? 0 : receivers[1].contains(test) ? 1 : -1;
+            if(reclaim&&reclaimReceiver.contains(g.position))bin=2;
             int buffer=transfer?(raised(bins[0]).contains(g.position)?0:raised(bins[1]).contains(g.position)?1:-1):-1;
             const int resting=bin>=0?bin:(buffer>=0?buffer+2:-1);
             if (resting < 0 || !slow) {
@@ -299,14 +342,16 @@ public:
                 path.still = path.bin == resting ? std::min(dwell, path.still + dt) : 0.f;
                 path.bin = resting;
                 if(transfer&&buffer==int(g.material)&&path.still>=dwell) path.buffered=true;
+                if(reclaim&&bin==1&&g.material==0&&path.still>=dwell)path.buffered=true;
             }
             if (bin>=0 && path.still >= dwell) {
-                if (bin == int(g.material)) {if(!transfer||path.buffered) ++c.correct;else ++c.bypass;}
+                if(reclaim&&bin==2){if(g.material==0&&path.buffered){++c.correct;++c.recovered;}else if(g.material==0)++c.bypass;else ++c.wrong;}
+                else if (bin == int(g.material)) {if(!transfer||path.buffered) ++c.correct;else ++c.bypass;}
                 else ++c.wrong;
             } else if (buffer>=0 && slow) {
                 if(buffer==int(g.material)) ++c.buffer; else ++c.bufferWrong;
-            } else if ((transfer?raised(retained):retained).contains(g.position)) ++c.hopper;
-            else if (sieve&&g.position.y>.36f&&g.position.y<1.13f&&std::abs(g.position.x)<.69f&&slow) ++c.buffer;
+            } else if ((transfer?raised(retained):retained).contains(test)) ++c.hopper;
+            else if (sieve&&test.y>.36f&&test.y<1.13f&&std::abs(g.position.x)<.69f&&slow) ++c.buffer;
             else if (slow && bin < 0 && g.position.y < .085f) ++c.spill;
             else ++c.moving;
         }

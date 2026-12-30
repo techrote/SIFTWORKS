@@ -20,13 +20,13 @@ struct Machine {
     sift::Run run;
     std::vector<ParticleSample> particles;
     unsigned tick = 0;
-    bool paused = true, cutaway = true, staged=false, sieve=false;
+    bool paused = true, cutaway = true, staged=false, sieve=false, reclaim=false;
     Machine() { sim.load(room.scene, true); reset(); }
     void reset() {
-        sim.reset(); sift::roomParams(room.scene, params); run.reset(room.stock,staged,sieve);
+        sim.reset(); sift::roomParams(room.scene, params); run.reset(room.stock,staged,sieve,reclaim);
         tick = 0; paused = true; sim.snapshot(particles);
     }
-    void switchRoom(int next){if((sieve?2:staged?1:0)==next)return;staged=next==1;sieve=next==2;room=sieve?sift::screenHouse():staged?sift::transferHall():sift::splitHopper();sim.load(room.scene,true);reset();}
+    void switchRoom(int next){if((reclaim?3:sieve?2:staged?1:0)==next)return;staged=next==1;sieve=next>=2;reclaim=next==3;room=reclaim?sift::reclaimHouse():sieve?sift::screenHouse():staged?sift::transferHall():sift::splitHopper();sim.load(room.scene,true);reset();}
     bool ended() const { return run.phase == sift::Phase::Complete || run.phase == sift::Phase::Failed; }
     void key(WPARAM k) {
         switch (k) {
@@ -44,6 +44,9 @@ struct Machine {
         case VK_F1: switchRoom(false);break;
         case VK_F2: switchRoom(true);break;
         case VK_F3: switchRoom(2);break;
+        case 'V': if(sieve)switchRoom(reclaim?2:3);break;
+        case '7': if(reclaim)run.target.reclaimOpen=!run.target.reclaimOpen;break;
+        case '8': if(reclaim)run.target.reclaimShake=!run.target.reclaimShake;break;
         case VK_SPACE: paused = !paused; break;
         case VK_TAB: cutaway = !cutaway; break;
         case 'R': reset(); break;
@@ -126,8 +129,10 @@ void render(Image& im,const Machine& m) {
     constexpr COLORREF stockColors[]={RGB(240,178,59),RGB(92,169,239)};
     for(int i=0;i<2;++i) {
         auto b=m.sieve?sift::sieveBins[i]:m.staged?sift::finalBins[i]:sift::bins[i];auto color=i?RGB(26,64,94):RGB(86,63,25);
-        im.outline({p(b.left,0,b.front),p(b.right,0,b.front),p(b.right,0,b.back),p(b.left,0,b.back)},color,stockColors[i]);
-        im.line(p(b.left,.003f,b.front),p(b.right,.003f,b.back),stockColors[i]);
+        float floor=m.reclaim?sift::reclaimLift:0.f;
+        im.outline({p(b.left,floor,b.front),p(b.right,floor,b.front),p(b.right,floor,b.back),p(b.left,floor,b.back)},color,stockColors[i]);
+        im.line(p(b.left,floor+.003f,b.front),p(b.right,floor+.003f,b.back),stockColors[i]);
+        if(m.reclaim&&i==1)im.outline({p(b.left,0,b.front),p(b.right,0,b.front),p(b.right,0,b.back),p(b.left,0,b.back)},RGB(86,63,25),stockColors[0]);
     }
     // The cutaway omits only selected foreground CAST FRAME grains from drawing;
     // all contacts remain live. No stock or actuator is ever omitted.
@@ -146,7 +151,7 @@ void render(Image& im,const Machine& m) {
     }
     // Leaders correspond to real receiver footprints and physical gate position; stock colors are semantic.
     for(int i=0;i<2;++i) {
-        const auto b=m.sieve?sift::sieveBins[i]:m.staged?sift::finalBins[i]:sift::bins[i];auto q=p((b.left+b.right)*.5f,b.top+.035f,b.back);
+        const auto b=m.sieve?sift::sieveBins[i]:m.staged?sift::finalBins[i]:sift::bins[i];auto q=p((b.left+b.right)*.5f,b.top+.035f+(m.reclaim?sift::reclaimLift:0),b.back);
         im.line({q.x,q.y},{q.x,q.y-22},stockColors[i],2);
         im.text(q.x-42,q.y-41,m.sieve?(i?L"REJECT":L"FINES"):(i?L"EAST BIN":L"WEST BIN"),stockColors[i],14,true);
         if(m.staged){
@@ -155,10 +160,11 @@ void render(Image& im,const Machine& m) {
             im.text(label.x+(i?0:-105),label.y-14,i?L"BUFFER 6":L"BUFFER 5",stockColors[i],14,true);
         }
     }
+    if(m.reclaim){auto q=p(.86f,.12f,.46f);im.text(q.x-42,q.y,L"RECLAIM",stockColors[0],14,true);}
     im.rect(0,0,w,93,RGB(22,31,36));im.line({0,92},{w,92},RGB(74,94,101));
-    im.text(18,10,m.sieve?L"SIFTWORKS  /  SCREEN HOUSE":m.staged?L"SIFTWORKS  /  TRANSFER HALL":L"SIFTWORKS  /  SPLIT HOPPER",RGB(224,236,237),23,true);
+    im.text(18,10,m.reclaim?L"SIFTWORKS  /  SCREEN HOUSE - REWORK":m.sieve?L"SIFTWORKS  /  SCREEN HOUSE":m.staged?L"SIFTWORKS  /  TRANSFER HALL":L"SIFTWORKS  /  SPLIT HOPPER",RGB(224,236,237),23,true);
     im.text(18,39,m.sieve?L"Q Rock / W Level+stop / E Dump rejects      1 / 2 Feed      3 / 4 Meter 40%":L"Q / W / E   Tilt west / level / east      1 / 2   Full gate toggle      3 / 4   Meter 40%",RGB(164,188,192),15);
-    im.text(18,63,m.sieve?L"Space Run/pause   Tab View   R Retry   F1 Hopper   F2 Transfer   F3 Screen   5/6 Shake / boost":L"Space Run/pause   Tab View   R Retry   F1 Hopper   F2 Transfer   F3 Screen   5/6 Discharge",RGB(164,188,192),15);
+    im.text(18,63,m.reclaim?L"Space Pause   Tab View   R Retry   V New standard   7 Open reclaim   8 Shake reclaim   5/6 Main drive":m.sieve?L"Space Run/pause   Tab View   R Retry   F1 Hopper   F2 Transfer   F3 Screen   5/6 Shake   V New rework batch":L"Space Run/pause   Tab View   R Retry   F1 Hopper   F2 Transfer   F3 Screen   5/6 Discharge",RGB(164,188,192),15);
     const int y=h-164;im.rect(0,y,w,164,RGB(22,31,36));im.line({0,y},{w,y},RGB(74,94,101));
     const auto& r=m.run;
     std::wstring phase=r.phase==sift::Phase::Complete?L"ORDER FULFILLED / R TO RETRY":r.phase==sift::Phase::Failed?L"ORDER FAILED / R TO RETRY":
@@ -166,7 +172,7 @@ void render(Image& im,const Machine& m) {
     const auto resultColor=r.phase==sift::Phase::Complete?RGB(101,222,159):r.phase==sift::Phase::Failed||!r.valid?RGB(255,110,90):RGB(233,207,145);
     im.text(18,y+8,phase,resultColor,18,true);
     im.text(w-232,y+10,L"TIME   "+seconds(std::max(0.f,(m.staged||m.sieve?64.f:sift::roundSeconds)-r.elapsed))+L" REMAIN",RGB(196,218,222),14,true);
-    if(m.sieve)im.text(w/2-62,y+12,L"WRONG SIZE <= 2%",RGB(233,207,145),14,true);
+    if(m.sieve)im.text(w/2-62,y+12,m.reclaim?L"REWORK <= 2% WRONG":L"WRONG SIZE <= 2%",RGB(233,207,145),14,true);
     int column=(w-56)/2;
     for(int i=0;i<2;++i) {
         int x=18+i*(column+20);const auto c=r.counts[i];const auto n=r.charge[i];auto color=stockColors[i];
@@ -177,10 +183,11 @@ void render(Image& im,const Machine& m) {
         im.rect(x+10,y+86,int(bar*(n?float(c.correct)/n:0)),6,color);
         int goal=x+10+int(bar*.82f);im.line({goal,y+84},{goal,y+94},RGB(235,239,231),2);
         im.text(x+10,y+98,m.sieve?L"Resting rack "+std::to_wstring(c.buffer)+L"   In feed "+std::to_wstring(c.hopper):m.staged?L"Feed "+percent(r.actuators.at.gate[i])+L" Held "+std::to_wstring(c.hopper)+L"  Buffer "+std::to_wstring(c.buffer)+L" + "+std::to_wstring(c.bufferWrong)+L" wrong   Out "+percent(r.actuators.at.discharge[i]):L"Gate "+percent(r.actuators.at.gate[i])+L" / target "+percent(r.target.gate[i])+L"   Held "+std::to_wstring(c.hopper),RGB(176,200,204),14);
-        im.text(x+10,y+121,L"Wrong "+std::to_wstring(c.wrong)+L"   Spill "+std::to_wstring(c.spill)+L"   Moving "+std::to_wstring(c.moving)+(m.staged?L"   Bypass "+std::to_wstring(c.bypass):L""),c.wrong*(m.sieve?50u:10u)>n?RGB(255,124,100):RGB(176,200,204),14);
+        im.text(x+10,y+121,L"Wrong "+std::to_wstring(c.wrong)+L"   Spill "+std::to_wstring(c.spill)+L"   Moving "+std::to_wstring(c.moving)+(m.staged?L"   Bypass "+std::to_wstring(c.bypass):m.reclaim?L"   Reclaimed "+std::to_wstring(c.recovered)+L"   Bypass "+std::to_wstring(c.bypass):L""),c.wrong*(m.sieve?50u:10u)>n?RGB(255,124,100):RGB(176,200,204),14);
     }
     const auto tiltName=[](float a){return a>.07f?L"WEST":a<-.07f?L"EAST":L"LEVEL";};
     im.text(16,102,m.sieve?L"SCREEN 22 mm slots  /  "+std::wstring(tiltName(r.actuators.at.angle))+L"  /  DRIVE "+(r.target.shaker==2?L"BOOST":r.target.shaker==1?L"GENTLE":L"OFF")+L"  /  TARGET "+tiltName(r.target.angle):L"CHUTE "+std::wstring(tiltName(r.actuators.at.angle))+L"  /  TARGET "+tiltName(r.target.angle),RGB(168,207,207),14,true);
+    if(m.reclaim)im.text(16,124,L"RECLAIM SHUTTER "+percent(r.actuators.reclaimTravel)+L"  /  DRIVE "+(r.actuators.reclaimStrength>.02f?L"ON":L"OFF"),RGB(240,178,59),14,true);
     im.text(w-224,102,m.cutaway?L"CUTAWAY (COLLISIONS INTACT)":L"FULL MACHINE",RGB(137,168,173),13);
 }
 struct Window {
@@ -265,6 +272,20 @@ int shakeWitness(){
     out<<"checks improved="<<improved<<" win="<<win<<" accounting="<<accounting<<" reset="<<reset<<std::endl;
     return improved&&win&&accounting&&reset?0:7;
 }
+int reclaimWitness(){
+    setFatalQuiet(true);Machine m;m.key(VK_F3);m.key('V');Image im(1280,850);
+    std::ofstream out("reclaim-witness.txt");bool accounting=true;
+    auto frames=[&](unsigned n){for(unsigned i=0;i<n&&!m.ended();++i)m.advance();};
+    auto report=[&](const char* key,const char* file){out<<key<<" t="<<m.tick<<" phase="<<int(m.run.phase)<<" bad="<<m.sim.stats().badParticles;
+        for(unsigned i=0;i<2;++i){auto c=m.run.counts[i];accounting&=m.run.valid&&c.correct+c.wrong+c.hopper+c.spill+c.moving+c.buffer+c.bypass==m.room.stock[i];out<<" [correct="<<c.correct<<" wrong="<<c.wrong<<" reclaimed="<<c.recovered<<" bypass="<<c.bypass<<" moving="<<c.moving<<" spill="<<c.spill<<"]";}out<<std::endl;render(im,m);if(!im.save(file))throw std::runtime_error("capture");};
+    m.key('E');m.key(VK_SPACE);frames(48);m.key('1');m.key('2');frames(1200);report("contaminated","reclaim-contaminated.bmp");
+    auto wrong=m.run.counts[0].wrong;bool dirty=wrong*50>m.room.stock[0]&&!m.ended()&&m.run.counts[0].recovered==0;
+    frames(180);report("closed control","reclaim-closed.bmp");bool closed=m.run.counts[0].recovered==0;
+    m.key('7');m.key('8');frames(1200);report("shaking","reclaim-shaking.bmp");m.key('8');frames(900);report("reclaimed","reclaim-cleared.bmp");
+    bool success=m.run.phase==sift::Phase::Complete&&m.run.counts[0].recovered>20&&m.run.counts[0].wrong<wrong&&m.sim.stats().badParticles==0;
+    out<<"checks dirty="<<dirty<<" closed="<<closed<<" success="<<success<<" accounting="<<accounting<<std::endl;
+    return dirty&&closed&&success&&accounting?0:8;
+}
 int sieveWitness(){
     setFatalQuiet(true);
     Machine m;m.key(VK_F3);Image im(1280,850);
@@ -317,6 +338,7 @@ int witness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show) try {
+    if(std::wstring(args)==L"--reclaim-witness"){try{return reclaimWitness();}catch(const std::exception& e){std::ofstream("reclaim-error.txt")<<e.what();return 3;}}
     if(std::wstring(args)==L"--shake-witness"){try{return shakeWitness();}catch(const std::exception& e){std::ofstream("shake-error.txt")<<e.what();return 3;}}
     if(std::wstring(args)==L"--sieve-witness"){try{return sieveWitness();}catch(const std::exception& e){std::ofstream("sieve-error.txt")<<e.what();return 3;}}
     if(std::wstring(args)==L"--transfer-witness"){try{return transferWitness();}catch(const std::exception& e){std::ofstream("transfer-error.txt")<<e.what();return 3;}}

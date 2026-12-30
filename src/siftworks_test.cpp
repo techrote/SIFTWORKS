@@ -117,6 +117,19 @@ int main() {
     sorted[1].position.x=-.2f;
     for(int i=0;i<4;++i)run.observe(sorted,.125f);
     require(run.counts[0].correct>=48&&run.counts[0].wrong==1&&run.phase==sift::Phase::Complete,"screen purity accepts only actual settled 98 percent clean result");
+    auto recovery=sift::reclaimHouse();
+    require(recovery.stock==screen.stock&&recovery.scene.grips.size()==5,"rework contains original finite stock and two extra grips");
+    run.reset({3,1},false,true,true);run.target.gate={1,1};run.step(params,.1f);
+    require(params.gripCount==5&&params.grips[4].center.x>.8f,"rework tray initially closed");
+    std::vector<ParticleSample> rework{grain(1,0,.8f,sift::reclaimLift+.08f),grain(2,0,.8f,.05f),grain(3,0,-.2f,sift::reclaimLift+.05f),grain(4,1,.8f,sift::reclaimLift+.08f)};
+    for(int i=0;i<4;++i)run.observe(rework,.125f);
+    require(run.counts[0].wrong==1&&run.counts[0].correct==1&&run.counts[0].bypass==1,"direct lower receiver bypass is not accepted");
+    run.target.reclaimOpen=true;run.target.reclaimShake=true;
+    for(int i=0;i<60;++i)run.step(params,1.f/60.f);
+    require(run.actuators.reclaimTravel==1.f&&run.actuators.reclaimStrength==1.f&&params.grips[4].center.x<0,"native independent shutter and drive");
+    rework[0].position.y=.05f;
+    for(int i=0;i<4;++i)run.observe(rework,.125f);
+    require(run.counts[0].correct==2&&run.counts[0].recovered==1&&run.counts[0].wrong==0&&run.counts[0].bypass==1,"actual previously rejected fine recovers once after dwell");
     std::cout << "Split Hopper host checks passed (" << s.pos.size() << " scene points, " << a.stock[0] + a.stock[1]
               << " finite movable grains; GPU contact is not covered by this test).\n";
 }
