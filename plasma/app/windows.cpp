@@ -22,10 +22,10 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, Endpoint, DamageOverlay };
-bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::PolishSel;}
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, Endpoint, DamageOverlay };
+bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::Smooth;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
-bool sampleAction(Action a){return a>=Action::InP&&a<=Action::SiCSealed;}
+bool sampleAction(Action a){return a>=Action::InP&&a<=Action::SealedTrench;}
 struct App {
     Session session;
     bool running=false, editMask=false,damageOverlay=true;
@@ -33,7 +33,7 @@ struct App {
     std::string message="Ready. Choose virtual chamber, change controls, Run or Step.";
     void knob(int n,unsigned value){session.knob(static_cast<unsigned>(n),value);}
     void advance(){
-        if(!session.remaining()){running=false;message="Selected source exhausted; switch source or reset.";return;}
+        if(!session.remaining()){running=false;message="Selected phase reservoir exhausted; save or reset the trial.";return;}
         editMask=false;
         try{auto d=session.step();message="Last step: "+std::to_string(d.emitted)+" source; "+std::to_string(d.etched+d.deposited)+" actual changes.";
             if(!d.emitted&&session.knobs().source==0){running=false;message="Source is zero. No geometry or inventory changes.";}
@@ -41,7 +41,7 @@ struct App {
     }
     void apply(Action a){
         if(modeAction(a)){
-            running=false;session.select(selectedMode(a));if(polishMode(session.mode())&&session.lab().reference().count()[static_cast<unsigned>(Material::SiC)]==0)message="Select a SiC sample; this qualitative mode removes SiC only.";else message="Operation changed; specimen, histories and stocks retained.";return;
+            running=false;if(!session.select(selectedMode(a))){message="Save and Reset before changing a deep-etch trial.";return;}if(polishMode(session.mode())&&session.lab().reference().count()[static_cast<unsigned>(Material::SiC)]==0)message="Select a SiC sample; this qualitative mode removes SiC only.";else if(deepMode(session.mode()))message="Virtual trial; choose a Si trench sample. Phase changes occur on emitting ticks.";else message="Operation changed; specimen, histories and stocks retained.";return;
         }
         if(sampleAction(a)){
             running=false;editMask=false;
@@ -83,11 +83,12 @@ Layout layout(const App& a,int w,int h){
     x+=16;add(70,Action::InP,"InP ridge");add(86,Action::Mesa,"GaN mesa");add(92,Action::Sealed,"GaN sealed");add(108,Action::SiCDamaged,"SiC damaged");add(72,Action::SiCClean,"SiC clean");add(80,Action::SiCSealed,"SiC sealed");add(78,Action::EditMask,"Mask edit");
     x=20;y=103;add(117,Action::RefEtch,"Reference etch");add(133,Action::ICP,"Cobra ICP-RIE");
     add(123,Action::RIE,"Capacitive RIE");add(122,Action::PE,"Capacitive PE");add(112,Action::Film,"Reference film");add(116,Action::PolishOrd,"Ordinary SiC");add(128,Action::PolishSel,"Selective PPDE");add(102,Action::Endpoint,"+300 cells");add(96,Action::DamageOverlay,a.damageOverlay?"Damage on":"Damage off");
+    x=20;y=138;add(110,Action::Trench,"Si trenches");add(110,Action::SealedTrench,"Si sealed");x+=16;add(128,Action::DRIE,"Cyclic DRIE");add(154,Action::Unprotected,"Unprotected etch");add(145,Action::Smooth,"Straight-ray control");
     const int col=(w-60)/3;
-    for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),161,col-4,15);
-    const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-206-137);
-    l.original=box(20,201,paneW,paneH);l.current=box(32+paneW,201,paneW,paneH);
-    l.chamber=box(44+paneW*2,201,chamberW,paneH);
+    for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),196,col-4,15);
+    const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-241-137);
+    l.original=box(20,236,paneW,paneH);l.current=box(32+paneW,236,paneW,paneH);
+    l.chamber=box(44+paneW*2,236,chamberW,paneH);
     l.originalImage=fit(l.original,a.session.lab().reference());l.currentImage=fit(l.current,a.session.lab().section());
     l.readouts=box(20,l.current.bottom+10,w-40,116);
     return l;
@@ -130,6 +131,26 @@ void legend(HDC dc,RECT card,const Section& s,bool overlay){
 void chamber(HDC dc,RECT card,const Session& s){
     bordered(dc,card,panel);const auto m=s.mode();
     lineText(dc,box(card.left+10,card.top+5,width(card)-20,23),"VIRTUAL CHAMBER",ink);
+    if(deepMode(m)){
+        const auto c=s.deepCursor(); auto p=s.profile();
+        int yy=card.top+40;
+        auto row=[&](std::string msg,COLORREF color=muted){lineText(dc,box(card.left+10,yy,width(card)-20,20),msg,color);yy+=23;};
+        row("Estrelas-inspired virtual proxy",accent);
+        row(std::string("Next: ")+phaseName(c.phase)+" "+std::to_string(c.phaseTick)+"/"+std::to_string(s.deepPhaseLimit()),ink);
+        row("Completed cycles "+std::to_string(c.completedCycles));
+        row("Direct share "+std::to_string(p.directFraction)+"%");
+        row("Model ticks C/C/R: 2/4/6");
+        if(auto d=s.trenchMetrics()){
+            row("Si loss "+std::to_string(d->siRemoved)+" / mask loss "+std::to_string(d->maskLost),ink);
+            row("Film retained "+std::to_string(d->retainedFilm));
+            row("Side/floor film "+std::to_string(d->sidewallFilm)+"/"+std::to_string(d->floorFilm));
+            for(unsigned i=0;i<2;i++){
+                const auto& f=d->feature[i];row(std::string(i?"Wide":"Narrow")+" depth "+std::to_string(f.depth)+" / width "+std::to_string(f.maximumWidth));
+                row("Under mask "+std::to_string(f.underMaskRemoved)+" / turns "+std::to_string(f.edgeTurns));
+            }
+        }
+        return;
+    }
     if(polishMode(m)){
         auto p=s.profile();
         lineText(dc,box(card.left+10,card.top+41,width(card)-20,23),m==Mode::PolishSelective?"PPDE-inspired preference":"Ordinary SiC control",accent);
@@ -187,16 +208,16 @@ void render(HDC dc,const App& a,int w,int h){
         bool disabled=(b.action==Action::EditMask&&!a.session.canEditMask())||(b.action==Action::Endpoint&&!polishMode(mode))||(b.action==Action::DamageOverlay&&lab.reference().damage.empty());
         bordered(dc,b.box,on?active:panel);RECT r=b.box;r.left+=8;lineText(dc,r,b.label,disabled?muted:ink);
     }
-    const unsigned val[]={c.source,polishMode(mode)?(mode==Mode::PolishSelective?a.session.knobs().bias:0u):c.bias,polishMode(mode)?0u:c.spread};
+    const unsigned val[]={c.source,deepMode(mode)?0u:polishMode(mode)?(mode==Mode::PolishSelective?a.session.knobs().bias:0u):c.bias,(polishMode(mode)||deepMode(mode))?0u:c.spread};
     const std::string names[]={named(mode)?std::string(processes::tool(processMode(mode)).driveLabel):"Source (packets)",
-        mode==Mode::PolishSelective?"Virtual damage preference":mode==Mode::PolishOrdinary?"No damage preference":mode==Mode::CobraICP?"Independent substrate bias":mode==Mode::CapacitiveRIE?"Coupled bias (derived)":mode==Mode::CapacitivePE?"No independent wafer bias":"Reference bias proxy",
-        polishMode(mode)?"Transport spread fixed (D/N 8/55)":"Angular spreading"};
+        deepMode(mode)?"Phase-specific direction (fixed)":mode==Mode::PolishSelective?"Virtual damage preference":mode==Mode::PolishOrdinary?"No damage preference":mode==Mode::CobraICP?"Independent substrate bias":mode==Mode::CapacitiveRIE?"Coupled bias (derived)":mode==Mode::CapacitivePE?"No independent wafer bias":"Reference bias proxy",
+        deepMode(mode)?"Phase-specific spread (fixed)":polishMode(mode)?"Transport spread fixed (D/N 8/55)":"Angular spreading"};
     for(int i=0;i<3;i++){
         const auto b=l.bars[i];bool disabled=(i==1&&!biasEditable(mode))||(i==2&&!spreadEditable(mode));
-        lineText(dc,box(b.left,b.top-21,width(b),20),names[i]+((i==2&&polishMode(mode))?std::string{}:"  "+std::to_string(val[i])+"%"),disabled?muted:ink);
+        lineText(dc,box(b.left,b.top-21,width(b),20),names[i]+((deepMode(mode)&&i>0)||(i==2&&polishMode(mode))?std::string{}:"  "+std::to_string(val[i])+"%"),disabled?muted:ink);
         bordered(dc,b,bg);if(val[i])fill(dc,box(b.left+2,b.top+2,(width(b)-4)*static_cast<int>(val[i])/100,height(b)-4),disabled?edge:accent);
     }
-    lineText(dc,box(20,178,w-40,20),a.editMask?"MASK EDIT ACTIVE: click a reference column to toggle mask row 17; new trial only.":"Click/drag active bars; select a chamber or reference film without resetting the same specimen.",muted);
+    lineText(dc,box(20,213,w-40,20),a.editMask?"MASK EDIT ACTIVE: click a reference column to toggle mask row 17; new trial only.":deepMode(mode)?"Source is adjustable; Save and Reset before changing deep-etch mode.":"Click/drag active bars; select a chamber or reference film without resetting the same specimen.",muted);
     bordered(dc,l.original,panel);bordered(dc,l.current,panel);
     lineText(dc,box(l.original.left+10,l.original.top+5,width(l.original)-20,22),a.editMask?"REFERENCE / edit mask":"REFERENCE / original occupancy",ink);
     lineText(dc,box(l.current.left+10,l.current.top+5,width(l.current)-20,22),"LIVE / step "+std::to_string(lab.tick()),ink);
@@ -213,9 +234,9 @@ void render(HDC dc,const App& a,int w,int h){
       lineText(dc,box(r.left+12,r.top+49,width(r)-24,21),
         "Damage: "+std::to_string(d.referenceDamagedCells)+"->"+std::to_string(d.damagedCells)+" cells; severity "+std::to_string(d.referenceSeveritySum)+"->"+std::to_string(d.severitySum)+
         " | depth bins 0 / 1-2 / 3-5 / 6+: "+std::to_string(d.damageDepthBins[0])+"/"+std::to_string(d.damageDepthBins[1])+"/"+
-        std::to_string(d.damageDepthBins[2])+"/"+std::to_string(d.damageDepthBins[3])+" | surf range "+std::to_string(d.surfaceRange),muted);
+        std::to_string(d.damageDepthBins[2])+"/"+std::to_string(d.damageDepthBins[3])+" | outer/substrate range "+std::to_string(d.surfaceRange)+"/"+std::to_string(d.substrateRange),muted);
     }else lineText(dc,box(r.left+12,r.top+49,width(r)-24,21),
-      "Actual top recess/growth "+std::to_string(d.maxNetRecess)+"/"+std::to_string(d.maxNetGrowth)+" cells  | remaining AlGaN/GaN "+
+      "Actual top recess/growth "+std::to_string(d.maxNetRecess)+"/"+std::to_string(d.maxNetGrowth)+" | outer/substrate range "+std::to_string(d.surfaceRange)+"/"+std::to_string(d.substrateRange)+" | AlGaN/GaN "+
       std::to_string(d.occupancy[static_cast<unsigned>(Material::AlGaN)])+"/"+std::to_string(d.occupancy[static_cast<unsigned>(Material::GaN)]),muted);
     std::string info=a.message;
     for(int j=0;j<2;j++){
@@ -254,7 +275,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
     if(!a)return DefWindowProcW(wnd,msg,w,p);
     switch(msg){
     case WM_CREATE:SetTimer(wnd,1,100,nullptr);return 0;
-    case WM_GETMINMAXINFO:{auto* mm=reinterpret_cast<MINMAXINFO*>(p);mm->ptMinTrackSize={1160,680};return 0;}
+    case WM_GETMINMAXINFO:{auto* mm=reinterpret_cast<MINMAXINFO*>(p);mm->ptMinTrackSize={1160,740};return 0;}
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{
         PAINTSTRUCT ps;HDC dc=BeginPaint(wnd,&ps);RECT r{};GetClientRect(wnd,&r);const int ww=width(r),hh=height(r);
@@ -316,7 +337,20 @@ int witness(){
     App zero;zero.apply(Action::SiCSealed);zero.apply(Action::PolishSel);zero.knob(0,0);zero.apply(Action::Endpoint);
     if(zero.session.lab().ledger().emittedEtch||zero.session.lab().section()!=zero.session.lab().reference())return 9;
     selective.apply(Action::Reset);if(b.section()!=b.reference())return 10;
-    report<<"Exact v2 wrapper reopen, material-only damage toggle, same-specimen film after polish, source-zero control and reset passed.\n";return 0;
+    report<<"Exact v2 wrapper reopen, material-only damage toggle, same-specimen film after polish, source-zero control and reset passed.\n";
+    App drill;drill.apply(Action::Trench);drill.apply(Action::DRIE);drill.knob(0,100);
+    drill.apply(Action::Step);drill.apply(Action::Step);
+    const auto &dl=drill.session.lab();
+    if(dl.ledger().acceptedFilm==0||drill.session.deepCursor().phase!=processes::DeepEtchPhase::Clear||!capture(drill,"plasma-drie-coated.bmp"))return 11;
+    for(unsigned i=0;i<4;i++)drill.apply(Action::Step);
+    if(dl.ledger().removed[static_cast<unsigned>(Material::Film)]==0||drill.session.deepCursor().phase!=processes::DeepEtchPhase::Remove)return 12;
+    for(unsigned i=0;i<30;i++)drill.apply(Action::Step);
+    if(!dl.balanced()||dl.ledger().removed[static_cast<unsigned>(Material::Si)]==0||drill.session.deepCursor().completedCycles!=3||!capture(drill,"plasma-drie-cycles.bmp"))return 13;
+    std::ostringstream deepSave;drill.session.save(deepSave);std::istringstream deepIn(deepSave.str());auto deepRestored=Session::load(deepIn,legacy);std::ostringstream deepAgain;deepRestored.save(deepAgain);
+    if(legacy||deepAgain.str()!=deepSave.str())return 14;
+    drill.apply(Action::Unprotected);if(drill.session.mode()!=Mode::CyclicDRIE)return 15;
+    drill.apply(Action::Reset);drill.apply(Action::Unprotected);if(drill.session.mode()!=Mode::UnprotectedDRIE)return 16;
+    report<<"Native shared-action Stage D: coating, clearing, silicon removal, 3 completed cycles, v3 roundtrip and reset/selection guard passed.\n";return 0;
 }
 
 }

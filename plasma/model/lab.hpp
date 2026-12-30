@@ -63,6 +63,7 @@ struct Diagnostics {
     Counts occupancy{}, removed{}, added{};
     unsigned exposedColumns = 0, maxNetRecess = 0, maxNetGrowth = 0;
     std::uint64_t damagedCells=0, severitySum=0, referenceDamagedCells=0, referenceSeveritySum=0;
+    unsigned substrateRange=0; // non-mask, non-film top range; excludes coatings
     unsigned surfaceRange=0; // current non-mask top range (cells; not calibrated roughness)
     std::array<std::uint64_t,4> damageDepthBins{}; // relative to original local non-mask material top: 0, 1-2, 3-5, 6+
 };

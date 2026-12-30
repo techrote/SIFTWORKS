@@ -197,7 +197,7 @@ Delta Lab::step(const SourceProfile& p){
 void Lab::reset(){current_=reference_;ledger_={};ticks_=0;rng_=initialSeed_;history_.clear();}
 Diagnostics Lab::diagnostics()const{
     Diagnostics d;d.occupancy=current_.count(); d.removed=ledger_.removed;d.added=ledger_.added;
-    int minTop=current_.height,maxTop=0;
+    int minTop=current_.height,maxTop=0,minSub=current_.height,maxSub=0;
     for(int x=0;x<current_.width;x++){
         const int a=firstSolid(reference_,x),b=firstSolid(current_,x);
         if(b<current_.height&&current_.at(x,b)!=Material::Mask)++d.exposedColumns;
@@ -205,11 +205,13 @@ Diagnostics Lab::diagnostics()const{
         if(a>b)d.maxNetGrowth=std::max(d.maxNetGrowth,static_cast<unsigned>(a-b));
         int liveTop=current_.height;for(int y=0;y<current_.height;y++)if(current_.at(x,y)!=Material::Empty&&current_.at(x,y)!=Material::Mask){liveTop=y;break;}
         minTop=std::min(minTop,liveTop);maxTop=std::max(maxTop,liveTop);
+        int sub=current_.height;for(int y=0;y<current_.height;y++)if(current_.at(x,y)!=Material::Empty&&current_.at(x,y)!=Material::Mask&&current_.at(x,y)!=Material::Film){sub=y;break;}
+        minSub=std::min(minSub,sub);maxSub=std::max(maxSub,sub);
         int top=reference_.height;for(int y=0;y<reference_.height;y++)if(reference_.at(x,y)!=Material::Empty&&reference_.at(x,y)!=Material::Mask){top=y;break;}
         if(!reference_.damage.empty())for(int y=top;y<reference_.height;y++)if(auto sev=reference_.damageAt(x,y)){++d.referenceDamagedCells;d.referenceSeveritySum+=sev;}
         if(!current_.damage.empty())for(int y=top;y<current_.height;y++)if(auto sev=current_.damageAt(x,y)){const auto depth=y-top;++d.damagedCells;d.severitySum+=sev;++d.damageDepthBins[depth==0?0:depth<=2?1:depth<=5?2:3];}
     }
-    d.surfaceRange=static_cast<unsigned>(maxTop-minTop);return d;
+    d.surfaceRange=static_cast<unsigned>(maxTop-minTop);d.substrateRange=static_cast<unsigned>(maxSub-minSub);return d;
 }
 bool Lab::balanced()const{
     if(!reference_.valid()||!current_.valid()||reference_.width!=current_.width||reference_.height!=current_.height||
