@@ -1,10 +1,12 @@
 # SIFTWORKS
 
-> **Active project direction (30 December 2026):** SIFTWORKS is pivoting to an Oxford Instruments-inspired semiconductor plasma wafer processing laboratory. Read the [active Epic 002](docs/SIFTWORKS-PLASMA-EPIC.md), [research reference](docs/SIFTWORKS-PLASMA-RESEARCH.md), [agent implementation guide](docs/SIFTWORKS-PLASMA-GUIDE.md) and [tracking issue #2](https://github.com/techrote/SIFTWORKS/issues/2). The plasma lab now integrates three Stage B etch configurations in its separate CPU-only native Windows UI; the working granular factory below remains unchanged. The owner activated [three coordinated hourly lanes](docs/SIFTWORKS-PLASMA-LANES.md).
+> **Active project direction (30 December 2026):** SIFTWORKS is pivoting to an Oxford Instruments-inspired semiconductor plasma wafer processing laboratory. Read the [active Epic 002](docs/SIFTWORKS-PLASMA-EPIC.md), [research reference](docs/SIFTWORKS-PLASMA-RESEARCH.md), [agent implementation guide](docs/SIFTWORKS-PLASMA-GUIDE.md) and [tracking issue #2](https://github.com/techrote/SIFTWORKS/issues/2). The plasma lab now integrates three Stage B etch configurations and a Stage C damage-aware SiC comparison in its separate CPU-only native Windows UI; the working granular factory below remains unchanged. The owner activated [three coordinated hourly lanes](docs/SIFTWORKS-PLASMA-LANES.md).
 
-## Plasma Lab (Stage A/B — qualitative numerical model)
+## Plasma Lab (Stage A–C — qualitative numerical model)
 
 Launch `siftworks-plasma.exe` after the separate CPU-only build. Choose InP ridge, GaN/AlGaN layered mesa, or a sealed control. Compare the fixed reference with live, actually mutated cells. Select Cobra-inspired ICP-RIE, capacitive RIE, or upper-electrode PE; their distinct numerical laws and role sketches drive the next step. ICP has independent bias; RIE couples bias to discharge; PE has no independent wafer bias. Reference etch/film remain selectable on the same specimen. Click Run/Pause, Step, Reset or the active normalized bars; edit mask columns only in a fresh mesa. Save/Open preserves named mode, all mode knobs, actual geometry, stock, RNG and step history; older model-only snapshots open explicitly in reference mode. Hover the section for actual cell identity. Escape pauses, not exits. The standalone CLI also runs on Linux.
+
+**SiC comparison:** choose SiC damaged, undamaged, or sealed. Ordinary SiC and Selective PPDE use the same illustrative transport and base acceptance; only the latter uses actual stored local severity preference. At a fresh reference, use +300 cells for an exact removal endpoint, then Reset and compare the other mode with the same seed. Source packets consumed, initial/live severity, damage depth bins, actual surface top range and material occupancy are measured from state. Damage overlay toggles between severity and material-only rendering. No-source or exhausted stock does not claim endpoint success. The model uses bounded educational severity, not calibrated damage depth or an equipment recipe.
 
 ```sh
 cmake -S plasma -B build-plasma
@@ -12,7 +14,7 @@ cmake --build build-plasma --config Release
 ctest --test-dir build-plasma -C Release --output-on-failure
 ```
 
-The backend uses finite unit-weight packets and a sequential exposed-grid transport reference, not Granularity sand and not a real tool recipe or calibrated physical prediction. See [Stage A interface and model contract](docs/SIFTWORKS-PLASMA-MODEL.md) and [engine WIP](docs/SIFTWORKS-PLASMA-ENGINE-WIP.md). Three named etch modes now run through the shared foundation; eight more requested process modes, chamber state and calibration remain future work.
+The backend uses finite unit-weight packets and a sequential exposed-grid transport reference, not Granularity sand and not a real tool recipe or calibrated physical prediction. See [Stage A interface and model contract](docs/SIFTWORKS-PLASMA-MODEL.md) and [engine WIP](docs/SIFTWORKS-PLASMA-ENGINE-WIP.md). Three named etch modes and PPDE-inspired selective SiC removal now run through the shared foundation; seven more requested process modes, chamber state and calibration remain future work.
 
 **A 3D granular factory puzzle.** Route real heaps of grit through gates, moving chutes and flexible catchers. A factory diagram can't tell you whether damp feed will bridge the hopper, whether a screen will clog, or whether the last handful will miss the receiving tray. Watch the material, then adjust the machine.
 

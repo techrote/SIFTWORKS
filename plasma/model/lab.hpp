@@ -15,9 +15,12 @@ struct Section {
     int width = 0, height = 0;
     std::string specimen;
     std::vector<Material> cells;
+    // Optional aligned severity plane: empty means no damage state. 0..255 is normalized, not physical depth.
+    std::vector<std::uint8_t> damage{};
     bool valid() const;
     bool inside(int x, int y) const;
     Material at(int x, int y) const;
+    std::uint8_t damageAt(int x, int y) const;
     Counts count() const;
     bool operator==(const Section&) const = default;
 };
@@ -33,6 +36,8 @@ struct SourceProfile {
     unsigned directFraction = 75, directSpread = 15, neutralSpread = 80; // percentages
     int tilt = 0; // normalized slope offset, [-100,100], positive right
     std::array<unsigned, material_count> etchYield{0, 75, 0, 35, 30, 55, 40, 65};
+    // Nonnegative normalized bonus scaled by actual local damage severity.
+    std::array<unsigned, material_count> damageBonus{};
     unsigned depositYield = 75;
     Material depositMaterial = Material::Film;
     bool valid() const;
@@ -57,6 +62,9 @@ struct HistoryEntry {
 struct Diagnostics {
     Counts occupancy{}, removed{}, added{};
     unsigned exposedColumns = 0, maxNetRecess = 0, maxNetGrowth = 0;
+    std::uint64_t damagedCells=0, severitySum=0, referenceDamagedCells=0, referenceSeveritySum=0;
+    unsigned surfaceRange=0; // current non-mask top range (cells; not calibrated roughness)
+    std::array<std::uint64_t,4> damageDepthBins{}; // relative to original local non-mask material top: 0, 1-2, 3-5, 6+
 };
 class Lab {
 public:

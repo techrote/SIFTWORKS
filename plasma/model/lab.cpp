@@ -25,29 +25,51 @@ Controls readControls(std::istream& in) {
     require(bool(in>>op>>c.source>>c.bias>>c.spread) && op<=1,"invalid controls");
     c.operation=static_cast<Operation>(op); require(c.valid(),"out of range controls"); return c;
 }
-void writeProfile(std::ostream& out,const SourceProfile& p) {
+void writeProfile(std::ostream& out,const SourceProfile& p,unsigned version) {
     out<<p.packetsPerStep<<' '<<p.directFraction<<' '<<p.directSpread<<' '<<p.neutralSpread<<' '<<p.tilt<<' ';
     for(auto v:p.etchYield) out<<v<<' ';
     out<<p.depositYield<<' '<<id(p.depositMaterial)<<' ';
+    if(version>=2)for(auto v:p.damageBonus)out<<v<<' ';
 }
-SourceProfile readProfile(std::istream& in) {
+SourceProfile readProfile(std::istream& in,unsigned version) {
     SourceProfile p; unsigned material;
     require(bool(in>>p.packetsPerStep>>p.directFraction>>p.directSpread>>p.neutralSpread>>p.tilt),"invalid profile");
     for(auto& v:p.etchYield)require(bool(in>>v),"invalid yield");
     require(bool(in>>p.depositYield>>material) && material<material_count,"invalid deposition");
-    p.depositMaterial=static_cast<Material>(material);require(p.valid(),"out of range profile");return p;
+    p.depositMaterial=static_cast<Material>(material);
+    if(version>=2)for(auto& v:p.damageBonus)require(bool(in>>v),"invalid damage bonus");
+    require(p.valid(),"out of range profile");return p;
 }
-void writeSection(std::ostream& out,const Section& s) {
+void writeSection(std::ostream& out,const Section& s,unsigned version) {
     out<<s.width<<' '<<s.height<<' '<<std::quoted(s.specimen)<<'\n';
     for(int y=0;y<s.height;y++){ for(int x=0;x<s.width;x++) out<<char('0'+id(s.at(x,y))); out<<'\n'; }
+    if(version>=2){
+        out<<(s.damage.empty()?0:1)<<'\n';
+        if(!s.damage.empty()){
+            constexpr char digits[]="0123456789abcdef";
+            for(int y=0;y<s.height;y++){for(int x=0;x<s.width;x++){const auto q=s.damageAt(x,y);out<<digits[q>>4]<<digits[q&15];}out<<'\n';}
+        }
+    }
 }
-Section readSection(std::istream& in) {
+Section readSection(std::istream& in,unsigned version) {
     Section s; require(bool(in>>s.width>>s.height>>std::quoted(s.specimen)),"invalid section header");
     require(s.width>0&&s.width<=512&&s.height>0&&s.height<=512&&specimenName(s.specimen),"invalid section size/name");
     s.cells.reserve(static_cast<std::size_t>(s.width)*s.height);
     for(int y=0;y<s.height;y++){ std::string row; require(bool(in>>row)&&row.size()==static_cast<std::size_t>(s.width),"invalid section row");
         for(char c:row){require(c>='0'&&c<'0'+static_cast<int>(material_count),"invalid material");s.cells.push_back(static_cast<Material>(c-'0'));}}
-    return s;
+    if(version>=2){
+        unsigned present;require(bool(in>>present)&&present<=1,"invalid damage plane presence");
+        if(present){
+            s.damage.reserve(s.cells.size());
+            auto nibble=[](char c)->int {if(c>='0'&&c<='9')return c-'0';if(c>='a'&&c<='f')return c-'a'+10;return -1;};
+            for(int y=0;y<s.height;y++){
+                std::string row;require(bool(in>>row)&&row.size()==static_cast<std::size_t>(2*s.width),"invalid severity row");
+                for(int x=0;x<s.width;x++){const int a=nibble(row[2*x]),b=nibble(row[2*x+1]);
+                    require(a>=0&&b>=0,"invalid severity hex");s.damage.push_back(static_cast<std::uint8_t>((a<<4)|b));}
+            }
+        }
+    }
+    require(s.valid(),"invalid damage/section alignment");return s;
 }
 struct RayHit { int index=-1, previous=-1; };
 RayHit trace(const Section& s, int x, int slope) {
@@ -84,12 +106,21 @@ unsigned packetLimit(const Controls& c,const SourceProfile& p) {
 bool Section::valid() const {
     if(width<1||width>512||height<1||height>512||!specimenName(specimen)||
        cells.size()!=static_cast<std::size_t>(width)*height)return false;
-    return std::all_of(cells.begin(),cells.end(),[](Material m){return id(m)<material_count;});
+    if(!std::all_of(cells.begin(),cells.end(),[](Material m){return id(m)<material_count;}))return false;
+    if(!damage.empty()){
+        if(damage.size()!=cells.size())return false;
+        for(std::size_t i=0;i<cells.size();++i)if(damage[i]&&(cells[i]==Material::Empty||cells[i]==Material::Mask))return false;
+    }
+    return true;
 }
 bool Section::inside(int x,int y)const{return x>=0&&y>=0&&x<width&&y<height;}
 Material Section::at(int x,int y)const{
     if(!inside(x,y))throw std::out_of_range("section cell");
     return cells[static_cast<std::size_t>(y)*width+x];
+}
+std::uint8_t Section::damageAt(int x,int y)const{
+    if(!inside(x,y))throw std::out_of_range("section severity cell");
+    return damage.empty()?0:damage.at(static_cast<std::size_t>(y)*width+x);
 }
 Counts Section::count()const{Counts c{};for(auto m:cells){if(id(m)>=material_count)throw std::logic_error("invalid cell");++c[id(m)];}return c;}
 Section inpRidge(){
@@ -108,6 +139,8 @@ bool SourceProfile::valid()const{
     return packetsPerStep<=4096&&directFraction<=100&&directSpread<=100&&neutralSpread<=100
         &&tilt>=-100&&tilt<=100&&std::all_of(etchYield.begin(),etchYield.end(),[](unsigned n){return n<=100;})
         &&etchYield[id(Material::Empty)]==0&&etchYield[id(Material::Mask)]==0&&depositYield<=100
+        &&std::all_of(damageBonus.begin(),damageBonus.end(),[](unsigned n){return n<=100;})
+        &&damageBonus[id(Material::Empty)]==0&&damageBonus[id(Material::Mask)]==0
         &&id(depositMaterial)<material_count&&depositMaterial!=Material::Empty&&depositMaterial!=Material::Mask;
 }
 SourceProfile referenceProfile(const Controls& c) {
@@ -143,14 +176,17 @@ Delta Lab::step(const SourceProfile& p){
         if(hit.index<0){++d.escaped;continue;}
         Material m=current_.cells[hit.index];
         if(etch){
-            const auto yield=p.etchYield[id(m)];
+            const auto severity=current_.damage.empty()?0u:unsigned(current_.damage[hit.index]);
+            // Actual local severity scales a normalized additive acceptance bonus.
+            // Integer round-to-nearest matches processes::localAcceptance.
+            const auto yield=std::min(100u,p.etchYield[id(m)]+(p.damageBonus[id(m)]*severity+127u)/255u);
             if(yield==0){++d.blocked;continue;}
             if(draw(100)>=yield){++d.rejected;continue;}
-            current_.cells[hit.index]=Material::Empty;++d.etched;++ledger_.removed[id(m)];
+            current_.cells[hit.index]=Material::Empty;if(!current_.damage.empty())current_.damage[hit.index]=0;++d.etched;++ledger_.removed[id(m)];
         }else{
             if(hit.previous<0){++d.blocked;continue;}
             if(draw(100)>=p.depositYield){++d.rejected;continue;}
-            current_.cells[hit.previous]=p.depositMaterial;++d.deposited;++ledger_.added[id(p.depositMaterial)];
+            current_.cells[hit.previous]=p.depositMaterial;if(!current_.damage.empty())current_.damage[hit.previous]=0;++d.deposited;++ledger_.added[id(p.depositMaterial)];
         }
     }
     if(etch)ledger_.emittedEtch+=d.emitted;else ledger_.emittedFilm+=d.emitted;
@@ -161,13 +197,19 @@ Delta Lab::step(const SourceProfile& p){
 void Lab::reset(){current_=reference_;ledger_={};ticks_=0;rng_=initialSeed_;history_.clear();}
 Diagnostics Lab::diagnostics()const{
     Diagnostics d;d.occupancy=current_.count(); d.removed=ledger_.removed;d.added=ledger_.added;
+    int minTop=current_.height,maxTop=0;
     for(int x=0;x<current_.width;x++){
         const int a=firstSolid(reference_,x),b=firstSolid(current_,x);
         if(b<current_.height&&current_.at(x,b)!=Material::Mask)++d.exposedColumns;
         if(b>a)d.maxNetRecess=std::max(d.maxNetRecess,static_cast<unsigned>(b-a));
         if(a>b)d.maxNetGrowth=std::max(d.maxNetGrowth,static_cast<unsigned>(a-b));
+        int liveTop=current_.height;for(int y=0;y<current_.height;y++)if(current_.at(x,y)!=Material::Empty&&current_.at(x,y)!=Material::Mask){liveTop=y;break;}
+        minTop=std::min(minTop,liveTop);maxTop=std::max(maxTop,liveTop);
+        int top=reference_.height;for(int y=0;y<reference_.height;y++)if(reference_.at(x,y)!=Material::Empty&&reference_.at(x,y)!=Material::Mask){top=y;break;}
+        if(!reference_.damage.empty())for(int y=top;y<reference_.height;y++)if(auto sev=reference_.damageAt(x,y)){++d.referenceDamagedCells;d.referenceSeveritySum+=sev;}
+        if(!current_.damage.empty())for(int y=top;y<current_.height;y++)if(auto sev=current_.damageAt(x,y)){const auto depth=y-top;++d.damagedCells;d.severitySum+=sev;++d.damageDepthBins[depth==0?0:depth<=2?1:depth<=5?2:3];}
     }
-    return d;
+    d.surfaceRange=static_cast<unsigned>(maxTop-minTop);return d;
 }
 bool Lab::balanced()const{
     if(!reference_.valid()||!current_.valid()||reference_.width!=current_.width||reference_.height!=current_.height||
@@ -177,45 +219,58 @@ bool Lab::balanced()const{
        ledger_.removed[id(Material::Empty)]||ledger_.added[id(Material::Empty)]||
        ledger_.removed[id(Material::Mask)]||ledger_.added[id(Material::Mask)])return false;
     // Aggregate inventory alone cannot justify relocated cells when no operation accepted.
-    if(!ledger_.acceptedEtch&&!ledger_.acceptedFilm&&reference_.cells!=current_.cells)return false;
+    if(!ledger_.acceptedEtch&&!ledger_.acceptedFilm&&reference_!=current_)return false;
+    if(reference_.damage.empty()!=current_.damage.empty())return false;
     if(!ledger_.emittedEtch&&!ledger_.emittedFilm&&rng_!=initialSeed_)return false;
     const auto before=reference_.count(),after=current_.count();
     for(unsigned i=1;i<material_count;i++){
         if(ledger_.removed[i]>maxStock||ledger_.added[i]>maxStock||
            before[i]+ledger_.added[i]!=after[i]+ledger_.removed[i])return false;
     }
-    for(std::size_t i=0;i<reference_.cells.size();i++)
+    Counts lostDamageCells{};
+    for(std::size_t i=0;i<reference_.cells.size();i++){
         if((reference_.cells[i]==Material::Mask)!=(current_.cells[i]==Material::Mask))return false;
+        if(!reference_.damage.empty()){
+            const auto a=reference_.damage[i],b=current_.damage[i];
+            // No new damage, no partial healing, no transfer between materials.
+            if(b&&(b!=a||reference_.cells[i]!=current_.cells[i]))return false;
+            if(a&&!b)++lostDamageCells[id(reference_.cells[i])];
+        }
+    }
+    for(unsigned i=0;i<material_count;i++)if(lostDamageCells[i]>ledger_.removed[i])return false;
     return ledger_.acceptedEtch==total(ledger_.removed)&&ledger_.acceptedFilm==total(ledger_.added)
       &&ledger_.emittedEtch+ledger_.emittedFilm==ledger_.acceptedEtch+ledger_.acceptedFilm+
          ledger_.escaped+ledger_.blocked+ledger_.rejected&&ticks_==history_.size();
 }
 void Lab::save(std::ostream& out)const{
-    out<<"SIFT_PLASMA 1\n"<<initialSeed_<<' '<<rng_<<' '<<etchStock_<<' '<<filmStock_<<' '<<ticks_<<'\n';
-    writeControls(out,controls_);out<<'\n';writeSection(out,reference_);writeSection(out,current_);
+    const bool hasDamage=!reference_.damage.empty()||!current_.damage.empty()||
+        std::any_of(history_.begin(),history_.end(),[](const HistoryEntry& e){return std::any_of(e.profile.damageBonus.begin(),e.profile.damageBonus.end(),[](auto v){return v!=0;});});
+    const unsigned version=hasDamage?2:1;
+    out<<"SIFT_PLASMA "<<version<<'\n'<<initialSeed_<<' '<<rng_<<' '<<etchStock_<<' '<<filmStock_<<' '<<ticks_<<'\n';
+    writeControls(out,controls_);out<<'\n';writeSection(out,reference_,version);writeSection(out,current_,version);
     out<<ledger_.emittedEtch<<' '<<ledger_.emittedFilm<<' '<<ledger_.acceptedEtch<<' '<<ledger_.acceptedFilm<<' '
        <<ledger_.escaped<<' '<<ledger_.blocked<<' '<<ledger_.rejected<<'\n';
     for(auto n:ledger_.removed)out<<n<<' ';
     for(auto n:ledger_.added)out<<n<<' ';
     out<<'\n';
     for(const auto& e:history_){
-        writeControls(out,e.controls);writeProfile(out,e.profile);
+        writeControls(out,e.controls);writeProfile(out,e.profile,version);
         const auto& d=e.delta;out<<d.emitted<<' '<<d.etched<<' '<<d.deposited<<' '<<d.escaped<<' '<<d.blocked<<' '<<d.rejected<<'\n';
     }
     out<<"END\n";if(!out)throw std::runtime_error("snapshot write failed");
 }
 Lab Lab::load(std::istream& in){
     std::string magic;unsigned version;std::uint64_t seed,rng,etch,film,ticks;
-    require(bool(in>>magic>>version)&&magic=="SIFT_PLASMA"&&version==1,"unknown snapshot");
+    require(bool(in>>magic>>version)&&magic=="SIFT_PLASMA"&&(version==1||version==2),"unknown snapshot");
     require(bool(in>>seed>>rng>>etch>>film>>ticks)&&rng&&ticks<=maxTicks,"invalid snapshot header");
-    const auto ctl=readControls(in);auto original=readSection(in);auto live=readSection(in);
+    const auto ctl=readControls(in);auto original=readSection(in,version);auto live=readSection(in,version);
     Lab lab(std::move(original),seed,etch,film);lab.current_=std::move(live);lab.controls_=ctl;lab.rng_=rng;lab.ticks_=ticks;
     auto& l=lab.ledger_;require(bool(in>>l.emittedEtch>>l.emittedFilm>>l.acceptedEtch>>l.acceptedFilm>>l.escaped>>l.blocked>>l.rejected),"invalid ledger");
     for(auto& n:l.removed)require(bool(in>>n),"invalid removal ledger");
     for(auto& n:l.added)require(bool(in>>n),"invalid addition ledger");
     lab.history_.reserve(static_cast<std::size_t>(ticks));Ledger sums{};
     for(std::uint64_t i=0;i<ticks;i++){
-        auto c=readControls(in);auto p=readProfile(in);Delta d;
+        auto c=readControls(in);auto p=readProfile(in,version);Delta d;
         require(bool(in>>d.emitted>>d.etched>>d.deposited>>d.escaped>>d.blocked>>d.rejected),"invalid history");
         require(d.emitted<=packetLimit(c,p)&&d.etched<=d.emitted&&d.deposited<=d.emitted&&
           d.escaped<=d.emitted&&d.blocked<=d.emitted&&d.rejected<=d.emitted&&

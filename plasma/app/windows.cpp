@@ -22,13 +22,13 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, EditMask, RefEtch, ICP, RIE, PE, Film };
-bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::Film;}
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, Endpoint, DamageOverlay };
+bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::PolishSel;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
-bool sampleAction(Action a){return a==Action::InP||a==Action::Mesa||a==Action::Sealed;}
+bool sampleAction(Action a){return a>=Action::InP&&a<=Action::SiCSealed;}
 struct App {
     Session session;
-    bool running=false, editMask=false;
+    bool running=false, editMask=false,damageOverlay=true;
     int dragging=-1, mouseX=-1,mouseY=-1;
     std::string message="Ready. Choose virtual chamber, change controls, Run or Step.";
     void knob(int n,unsigned value){session.knob(static_cast<unsigned>(n),value);}
@@ -41,11 +41,11 @@ struct App {
     }
     void apply(Action a){
         if(modeAction(a)){
-            running=false;session.select(selectedMode(a));message="Operation changed; specimen, histories and stocks retained.";return;
+            running=false;session.select(selectedMode(a));if(polishMode(session.mode())&&session.lab().reference().count()[static_cast<unsigned>(Material::SiC)]==0)message="Select a SiC sample; this qualitative mode removes SiC only.";else message="Operation changed; specimen, histories and stocks retained.";return;
         }
         if(sampleAction(a)){
             running=false;editMask=false;
-            session.sample(a==Action::InP?Sample::InP:a==Action::Mesa?Sample::Mesa:Sample::SealedMesa);
+            session.sample(static_cast<Sample>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::InP)));damageOverlay=true;
             message="Fresh specimen loaded; selected tool settings retained.";return;
         }
         switch(a){
@@ -54,6 +54,9 @@ struct App {
         case Action::Reset:running=false;editMask=false;session.reset();message="Reference restored; source stock and history reset.";break;
         case Action::EditMask:running=false;
             editMask=session.canEditMask()&&!editMask;message=editMask?"Mask edit: click a reference column to toggle its row-17 mask.":"Mask edit off (only fresh layered specimens).";break;
+        case Action::DamageOverlay:damageOverlay=!damageOverlay;break;
+        case Action::Endpoint:running=false;editMask=false;
+            try{auto e=session.runPolishEndpoint();message=std::string(e.reached?"Endpoint reached: ":"Endpoint not reached: ")+std::to_string(e.accepted)+" / "+std::to_string(e.target)+" cells; emitted "+std::to_string(e.emitted)+".";}catch(const std::exception& e){message=e.what();}break;
         default:break;
         }
     }
@@ -77,9 +80,9 @@ Layout layout(const App& a,int w,int h){
     auto add=[&](int n,Action action,const char* label){l.btn.push_back({box(x,y,n,30),action,label});x+=n+6;};
     add(100,Action::Run,a.running?"Pause [Space]":"Run [Space]");add(73,Action::Step,"Step [N]");
     add(78,Action::Reset,"Reset [R]");add(65,Action::Save,"Save");add(65,Action::Open,"Open");
-    x+=16;add(70,Action::InP,"InP ridge");add(86,Action::Mesa,"GaN mesa");add(82,Action::Sealed,"Sealed");add(88,Action::EditMask,"Mask edit");
+    x+=16;add(70,Action::InP,"InP ridge");add(86,Action::Mesa,"GaN mesa");add(92,Action::Sealed,"GaN sealed");add(108,Action::SiCDamaged,"SiC damaged");add(72,Action::SiCClean,"SiC clean");add(80,Action::SiCSealed,"SiC sealed");add(78,Action::EditMask,"Mask edit");
     x=20;y=103;add(117,Action::RefEtch,"Reference etch");add(133,Action::ICP,"Cobra ICP-RIE");
-    add(123,Action::RIE,"Capacitive RIE");add(122,Action::PE,"Capacitive PE");add(119,Action::Film,"Reference film");
+    add(123,Action::RIE,"Capacitive RIE");add(122,Action::PE,"Capacitive PE");add(112,Action::Film,"Reference film");add(116,Action::PolishOrd,"Ordinary SiC");add(128,Action::PolishSel,"Selective PPDE");add(102,Action::Endpoint,"+300 cells");add(96,Action::DamageOverlay,a.damageOverlay?"Damage on":"Damage off");
     const int col=(w-60)/3;
     for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),161,col-4,15);
     const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-206-137);
@@ -104,10 +107,10 @@ COLORREF matColor(Material m){
         RGB(100,145,154),RGB(46,154,105),RGB(50,122,103),RGB(118,124,152)};
     return colors[static_cast<unsigned>(m)];
 }
-void pixels(HDC dc,RECT r,const Section& s){
+void pixels(HDC dc,RECT r,const Section& s,bool overlay){
     std::vector<std::uint32_t> image(s.cells.size());
     for(std::size_t i=0;i<s.cells.size();i++){
-        auto c=matColor(s.cells[i]);image[i]=(GetRValue(c)<<16)|(GetGValue(c)<<8)|GetBValue(c);
+        auto c=matColor(s.cells[i]);if(overlay&&!s.damage.empty()&&s.damage[i]){const unsigned d=s.damage[i];c=RGB((GetRValue(c)*(255-d)+242*d)/255,(GetGValue(c)*(255-d)+82*d)/255,(GetBValue(c)*(255-d)+51*d)/255);}image[i]=(GetRValue(c)<<16)|(GetGValue(c)<<8)|GetBValue(c);
     }
     BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth=s.width;bi.bmiHeader.biHeight=-s.height;bi.bmiHeader.biPlanes=1;
@@ -115,17 +118,31 @@ void pixels(HDC dc,RECT r,const Section& s){
     SetStretchBltMode(dc,COLORONCOLOR);
     StretchDIBits(dc,r.left,r.top,width(r),height(r),0,0,s.width,s.height,image.data(),&bi,DIB_RGB_COLORS,SRCCOPY);
 }
-void legend(HDC dc,RECT card,const Section& s){
+void legend(HDC dc,RECT card,const Section& s,bool overlay){
     const auto counts=s.count();int x=card.left+10,y=card.bottom-42;
     for(unsigned i=0;i<material_count;i++)if(counts[i]){
         if(x+82>card.right){x=card.left+10;y+=18;}
         const auto m=static_cast<Material>(i);fill(dc,box(x,y+3,10,10),matColor(m));
         lineText(dc,box(x+13,y,74,16),m==Material::Mask?"Mask":matName(m),muted);x+=82;
     }
+    if(!s.damage.empty()&&overlay){const int yy=card.bottom-21;fill(dc,box(card.left+10,yy+4,12,12),matColor(Material::SiC));fill(dc,box(card.left+25,yy+4,12,12),RGB(170,114,100));fill(dc,box(card.left+40,yy+4,12,12),RGB(242,82,51));lineText(dc,box(card.left+58,yy,width(card)-68,20),"Stored damage: 0 to 255 severity",muted);}
 }
 void chamber(HDC dc,RECT card,const Session& s){
     bordered(dc,card,panel);const auto m=s.mode();
     lineText(dc,box(card.left+10,card.top+5,width(card)-20,23),"VIRTUAL CHAMBER",ink);
+    if(polishMode(m)){
+        auto p=s.profile();
+        lineText(dc,box(card.left+10,card.top+41,width(card)-20,23),m==Mode::PolishSelective?"PPDE-inspired preference":"Ordinary SiC control",accent);
+        lineText(dc,box(card.left+10,card.top+68,width(card)-20,20),"Matched transport law",ink);
+        lineText(dc,box(card.left+10,card.top+93,width(card)-20,20),"Base acceptance "+std::to_string(p.etchYield[static_cast<unsigned>(Material::SiC)])+"%",muted);
+        lineText(dc,box(card.left+10,card.top+117,width(card)-20,20),"Damage bonus "+std::to_string(p.damageBonus[static_cast<unsigned>(Material::SiC)])+"%",muted);
+        lineText(dc,box(card.left+10,card.top+141,width(card)-20,20),"Direct share "+std::to_string(p.directFraction)+"%",muted);
+        lineText(dc,box(card.left+10,card.top+165,width(card)-20,20),"Spread D/N "+std::to_string(p.directSpread)+"/"+std::to_string(p.neutralSpread),muted);
+        lineText(dc,box(card.left+10,card.top+193,width(card)-20,20),"+300: exact removal endpoint",ink);
+        lineText(dc,box(card.left+10,card.top+218,width(card)-20,20),"Reset for matched specimen/seed",muted);
+        lineText(dc,box(card.left+10,card.top+246,width(card)-20,20),"No calibrated process settings",muted);
+        return;
+    }
     if(!named(m)){
         lineText(dc,box(card.left+10,card.top+43,width(card)-20,22),"Reference transport only",accent);
         lineText(dc,box(card.left+10,card.top+68,width(card)-20,22),"No chamber topology assigned",muted);
@@ -166,24 +183,24 @@ void render(HDC dc,const App& a,int w,int h){
     const auto& lab=a.session.lab();const auto mode=a.session.mode();const auto c=a.session.effectiveControls();
     lineText(dc,box(20,41,w-40,22),"Qualitative virtual model | normalized, NOT real equipment settings | "+lab.reference().specimen,muted);
     for(auto b:l.btn){
-        bool on=(b.action==Action::Run&&a.running)||(modeAction(b.action)&&selectedMode(b.action)==mode)||(b.action==Action::EditMask&&a.editMask);
-        bool disabled=b.action==Action::EditMask&&!a.session.canEditMask();
+        bool on=(b.action==Action::Run&&a.running)||(modeAction(b.action)&&selectedMode(b.action)==mode)||(b.action==Action::EditMask&&a.editMask)||(b.action==Action::DamageOverlay&&a.damageOverlay&&!lab.reference().damage.empty());
+        bool disabled=(b.action==Action::EditMask&&!a.session.canEditMask())||(b.action==Action::Endpoint&&!polishMode(mode))||(b.action==Action::DamageOverlay&&lab.reference().damage.empty());
         bordered(dc,b.box,on?active:panel);RECT r=b.box;r.left+=8;lineText(dc,r,b.label,disabled?muted:ink);
     }
-    const unsigned val[]={c.source,c.bias,c.spread};
+    const unsigned val[]={c.source,polishMode(mode)?(mode==Mode::PolishSelective?a.session.knobs().bias:0u):c.bias,polishMode(mode)?0u:c.spread};
     const std::string names[]={named(mode)?std::string(processes::tool(processMode(mode)).driveLabel):"Source (packets)",
-        mode==Mode::CobraICP?"Independent substrate bias":mode==Mode::CapacitiveRIE?"Coupled bias (derived)":mode==Mode::CapacitivePE?"No independent wafer bias":"Reference bias proxy",
-        "Angular spreading"};
+        mode==Mode::PolishSelective?"Virtual damage preference":mode==Mode::PolishOrdinary?"No damage preference":mode==Mode::CobraICP?"Independent substrate bias":mode==Mode::CapacitiveRIE?"Coupled bias (derived)":mode==Mode::CapacitivePE?"No independent wafer bias":"Reference bias proxy",
+        polishMode(mode)?"Transport spread fixed (D/N 8/55)":"Angular spreading"};
     for(int i=0;i<3;i++){
-        const auto b=l.bars[i];bool disabled=i==1&&!biasEditable(mode);
-        lineText(dc,box(b.left,b.top-21,width(b),20),names[i]+"  "+std::to_string(val[i])+"%",disabled?muted:ink);
+        const auto b=l.bars[i];bool disabled=(i==1&&!biasEditable(mode))||(i==2&&!spreadEditable(mode));
+        lineText(dc,box(b.left,b.top-21,width(b),20),names[i]+((i==2&&polishMode(mode))?std::string{}:"  "+std::to_string(val[i])+"%"),disabled?muted:ink);
         bordered(dc,b,bg);if(val[i])fill(dc,box(b.left+2,b.top+2,(width(b)-4)*static_cast<int>(val[i])/100,height(b)-4),disabled?edge:accent);
     }
     lineText(dc,box(20,178,w-40,20),a.editMask?"MASK EDIT ACTIVE: click a reference column to toggle mask row 17; new trial only.":"Click/drag active bars; select a chamber or reference film without resetting the same specimen.",muted);
     bordered(dc,l.original,panel);bordered(dc,l.current,panel);
     lineText(dc,box(l.original.left+10,l.original.top+5,width(l.original)-20,22),a.editMask?"REFERENCE / edit mask":"REFERENCE / original occupancy",ink);
     lineText(dc,box(l.current.left+10,l.current.top+5,width(l.current)-20,22),"LIVE / step "+std::to_string(lab.tick()),ink);
-    pixels(dc,l.originalImage,lab.reference());pixels(dc,l.currentImage,lab.section());legend(dc,l.original,lab.reference());legend(dc,l.current,lab.section());chamber(dc,l.chamber,a.session);
+    pixels(dc,l.originalImage,lab.reference(),a.damageOverlay);pixels(dc,l.currentImage,lab.section(),a.damageOverlay);legend(dc,l.original,lab.reference(),a.damageOverlay);legend(dc,l.current,lab.section(),a.damageOverlay);chamber(dc,l.chamber,a.session);
     auto r=l.readouts;bordered(dc,r,panel);
     auto ld=lab.ledger();auto d=lab.diagnostics();
     lineText(dc,box(r.left+12,r.top+3,width(r)-24,24),
@@ -192,7 +209,12 @@ void render(HDC dc,const App& a,int w,int h){
     lineText(dc,box(r.left+12,r.top+27,width(r)-24,21),
       "Accepted cells: removed "+std::to_string(ld.acceptedEtch)+"    deposited "+std::to_string(ld.acceptedFilm)+
       "    | escaped "+std::to_string(ld.escaped)+"    blocked "+std::to_string(ld.blocked)+"    rejected "+std::to_string(ld.rejected),ink);
-    lineText(dc,box(r.left+12,r.top+49,width(r)-24,21),
+    if(!lab.reference().damage.empty()){
+      lineText(dc,box(r.left+12,r.top+49,width(r)-24,21),
+        "Damage: "+std::to_string(d.referenceDamagedCells)+"->"+std::to_string(d.damagedCells)+" cells; severity "+std::to_string(d.referenceSeveritySum)+"->"+std::to_string(d.severitySum)+
+        " | depth bins 0 / 1-2 / 3-5 / 6+: "+std::to_string(d.damageDepthBins[0])+"/"+std::to_string(d.damageDepthBins[1])+"/"+
+        std::to_string(d.damageDepthBins[2])+"/"+std::to_string(d.damageDepthBins[3])+" | surf range "+std::to_string(d.surfaceRange),muted);
+    }else lineText(dc,box(r.left+12,r.top+49,width(r)-24,21),
       "Actual top recess/growth "+std::to_string(d.maxNetRecess)+"/"+std::to_string(d.maxNetGrowth)+" cells  | remaining AlGaN/GaN "+
       std::to_string(d.occupancy[static_cast<unsigned>(Material::AlGaN)])+"/"+std::to_string(d.occupancy[static_cast<unsigned>(Material::GaN)]),muted);
     std::string info=a.message;
@@ -201,6 +223,7 @@ void render(HDC dc,const App& a,int w,int h){
         if(contains(im,a.mouseX,a.mouseY)){
             int xx=(a.mouseX-im.left)*sec.width/width(im), yy=(a.mouseY-im.top)*sec.height/height(im);
             info=std::string(j?"Live":"Reference")+" cell ("+std::to_string(xx)+","+std::to_string(yy)+"): "+matName(sec.at(xx,yy));
+            if(!sec.damage.empty())info+=" | stored damage "+std::to_string(sec.damageAt(xx,yy));
             if(!j&&a.editMask)info+=" | click to toggle mask at this column";
         }
     }
@@ -231,7 +254,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
     if(!a)return DefWindowProcW(wnd,msg,w,p);
     switch(msg){
     case WM_CREATE:SetTimer(wnd,1,100,nullptr);return 0;
-    case WM_GETMINMAXINFO:{auto* mm=reinterpret_cast<MINMAXINFO*>(p);mm->ptMinTrackSize={1030,680};return 0;}
+    case WM_GETMINMAXINFO:{auto* mm=reinterpret_cast<MINMAXINFO*>(p);mm->ptMinTrackSize={1160,680};return 0;}
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{
         PAINTSTRUCT ps;HDC dc=BeginPaint(wnd,&ps);RECT r{};GetClientRect(wnd,&r);const int ww=width(r),hh=height(r);
@@ -249,7 +272,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
         int x=GET_X_LPARAM(p),y=GET_Y_LPARAM(p);RECT r{};GetClientRect(wnd,&r);auto l=layout(*a,width(r),height(r));
         for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(sampleAction(b.action)&&a->session.lab().tick()>0){a->running=false;if(MessageBoxW(wnd,L"Start a fresh specimen? Save the current experiment first if needed.",L"Replace trial",MB_OKCANCEL|MB_ICONQUESTION)==IDOK)a->apply(b.action);}else a->apply(b.action);break;}
         if(a->editMask&&contains(l.originalImage,x,y)){int col=(x-l.originalImage.left)*a->session.lab().reference().width/width(l.originalImage);if(a->session.editMaskColumn(col))a->message="Mask column toggled; new reference and live specimen agree.";}
-        for(int i=0;i<3;i++)if((i!=1||biasEditable(a->session.mode()))&&contains(l.bars[i],x,y)){a->dragging=i;SetCapture(wnd);updateBar(wnd,*a,x);break;}
+        for(int i=0;i<3;i++)if((i!=1||biasEditable(a->session.mode()))&&(i!=2||spreadEditable(a->session.mode()))&&contains(l.bars[i],x,y)){a->dragging=i;SetCapture(wnd);updateBar(wnd,*a,x);break;}
         InvalidateRect(wnd,nullptr,FALSE);return 0;}
     case WM_MOUSEMOVE:a->mouseX=GET_X_LPARAM(p);a->mouseY=GET_Y_LPARAM(p);
         if(a->dragging>=0)updateBar(wnd,*a,a->mouseX);InvalidateRect(wnd,nullptr,FALSE);return 0;
@@ -271,30 +294,29 @@ bool capture(const App& a,const char* path){
     f.close();SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);return bool(f);
 }
 int witness(){
-    App icp,rie,pe;std::ofstream report("plasma-native-witness.txt");if(!report)return 1;
-    if(!capture(icp,"plasma-start.bmp"))return 2;
-    icp.knob(0,60);icp.knob(1,100);icp.knob(2,0);
-    rie.apply(Action::RIE);pe.apply(Action::PE);rie.knob(0,60);pe.knob(0,60);
-    for(auto* a:{&icp,&rie,&pe})a->apply(Action::Run);
-    for(int i=0;i<30;i++)for(auto* a:{&icp,&rie,&pe})if(a->running)a->advance();
-    for(auto* a:{&icp,&rie,&pe})a->apply(Action::Run);
-    const auto& li=icp.session.lab();const auto& lr=rie.session.lab();const auto& lp=pe.session.lab();
-    if(icp.running||rie.running||pe.running||!li.balanced()||!lr.balanced()||!lp.balanced()||
-       li.ledger().emittedEtch!=3240||lr.ledger().emittedEtch!=3240||lp.ledger().emittedEtch!=3240||lr.section()==lp.section())return 3;
-    if(!capture(icp,"plasma-icp.bmp")||!capture(rie,"plasma-rie.bmp")||!capture(pe,"plasma-pe.bmp"))return 4;
-    report<<"Native GDI offscreen and real shared Stage B session actions; no foreground input.\n"
-      <<"Equal emitted 3240 each: ICP accepted "<<li.ledger().acceptedEtch<<" RIE "<<lr.ledger().acceptedEtch<<" PE "<<lp.ledger().acceptedEtch<<"\n";
-    const auto before=li.section();icp.apply(Action::Film);for(int i=0;i<8;i++)icp.apply(Action::Step);
-    if(li.section()==before||li.ledger().acceptedFilm==0||!li.balanced()||!capture(icp,"plasma-film.bmp"))return 5;
-    std::ostringstream state;icp.session.save(state);std::istringstream in(state.str());bool legacy=true;auto loaded=Session::load(in,legacy);
-    std::ostringstream result;loaded.save(result);if(legacy||result.str()!=state.str())return 6;
-    report<<"ICP -> reference film same specimen: removed="<<li.ledger().acceptedEtch<<" deposited="<<li.ledger().acceptedFilm
-      <<" balanced="<<li.balanced()<<"; exact wrapper reopen.\n";
-    App sealed;sealed.apply(Action::Sealed);for(int i=0;i<10;i++)sealed.apply(Action::Step);
-    if(sealed.session.lab().ledger().acceptedEtch||sealed.session.lab().section()!=sealed.session.lab().reference())return 7;
-    icp.apply(Action::Reset);if(icp.session.lab().section()!=icp.session.lab().reference()||icp.session.lab().tick()!=0)return 8;
-    icp.apply(Action::EditMask);if(!icp.editMask||!icp.session.editMaskColumn(0)||!capture(icp,"plasma-mask-edit.bmp"))return 9;
-    report<<"Sealed control, fresh reset, actual mask edit, run/pause/step passed.\n";return 0;
+    App ordinary,selective;std::ofstream report("plasma-native-witness.txt");if(!report)return 1;
+    ordinary.apply(Action::SiCDamaged);selective.apply(Action::SiCDamaged);
+    ordinary.apply(Action::PolishOrd);selective.apply(Action::PolishSel);
+    ordinary.knob(0,100);selective.knob(0,100);selective.knob(1,75);
+    if(!capture(selective,"plasma-damage-start.bmp"))return 2;
+    ordinary.apply(Action::Endpoint);selective.apply(Action::Endpoint);
+    const auto& a=ordinary.session.lab();const auto& b=selective.session.lab();auto da=a.diagnostics(),db=b.diagnostics();
+    if(a.ledger().acceptedEtch!=300||b.ledger().acceptedEtch!=300||!a.balanced()||!b.balanced()||da.severitySum<=db.severitySum)return 3;
+    if(!capture(ordinary,"plasma-ordinary.bmp")||!capture(selective,"plasma-selective.bmp"))return 4;
+    report<<"Native Stage C GDI and shared actions (no foreground input).\n"
+      <<"Equal actual removal 300 cells: ordinary emitted "<<a.ledger().emittedEtch<<" selective "<<b.ledger().emittedEtch
+      <<"; severity "<<da.severitySum<<" -> "<<db.severitySum<<"; damaged "<<da.damagedCells<<" -> "<<db.damagedCells<<"\n";
+    selective.apply(Action::DamageOverlay);if(!capture(selective,"plasma-selective-material-only.bmp"))return 5;
+    std::ostringstream state;selective.session.save(state);std::istringstream in(state.str());bool legacy=true;
+    auto restored=Session::load(in,legacy);std::ostringstream roundtrip;restored.save(roundtrip);
+    if(legacy||roundtrip.str()!=state.str())return 6;
+    auto before=b.section();selective.apply(Action::Film);selective.apply(Action::Step);
+    if(!b.balanced()||b.ledger().acceptedFilm==0||b.section()==before)return 7;
+    if(!capture(selective,"plasma-polish-film.bmp"))return 8;
+    App zero;zero.apply(Action::SiCSealed);zero.apply(Action::PolishSel);zero.knob(0,0);zero.apply(Action::Endpoint);
+    if(zero.session.lab().ledger().emittedEtch||zero.session.lab().section()!=zero.session.lab().reference())return 9;
+    selective.apply(Action::Reset);if(b.section()!=b.reference())return 10;
+    report<<"Exact v2 wrapper reopen, material-only damage toggle, same-specimen film after polish, source-zero control and reset passed.\n";return 0;
 }
 
 }

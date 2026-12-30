@@ -15,12 +15,12 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
     <<" | source/bias/spread "<<c.source<<'/'<<c.bias<<'/'<<c.spread<<" | direct "<<p.directFraction
     <<" | remaining etch/film "<<l.etchRemaining()<<'/'<<l.filmRemaining()<<" | etched "<<x.acceptedEtch<<" | film added "<<x.acceptedFilm
     <<" | lost/blocked/rejected "<<x.escaped<<'/'<<x.blocked<<'/'<<x.rejected<<" | max top recess/growth "<<d.maxNetRecess<<'/'<<d.maxNetGrowth
-    <<" | balanced "<<l.balanced()<<"\n";
+    <<" | remaining damaged "<<d.damagedCells<<" severity "<<d.severitySum<<" | balanced "<<l.balanced()<<"\n";
 }
 }
 int main(){
     Session s;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
-    <<"commands: icp | rie | pe | etch | deposit | inp | mesa | sealed (fresh trial) | mask COLUMN (fresh mesa)"
+    <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | inp | mesa | sealed | sic | sic-clean | sic-sealed (fresh trial) | mask COLUMN | endpoint"
     <<" | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
@@ -31,7 +31,9 @@ int main(){
             else if(cmd=="step")s.step();
             else if(cmd=="icp")s.select(Mode::CobraICP);else if(cmd=="rie")s.select(Mode::CapacitiveRIE);else if(cmd=="pe")s.select(Mode::CapacitivePE);
             else if(cmd=="etch")s.select(Mode::ReferenceEtch);else if(cmd=="deposit")s.select(Mode::ReferenceDeposit);
-            else if(cmd=="inp"||cmd=="mesa"||cmd=="sealed"){if(s.lab().tick()!=0)throw std::runtime_error("save then reset before replacing specimen");s.sample(cmd=="inp"?Sample::InP:cmd=="mesa"?Sample::Mesa:Sample::SealedMesa);}
+            else if(cmd=="ordinary")s.select(Mode::PolishOrdinary);else if(cmd=="ppde")s.select(Mode::PolishSelective);
+            else if(cmd=="endpoint"){auto e=s.runPolishEndpoint();std::cout<<(e.reached?"Endpoint reached: ":"Endpoint not reached: ")<<e.accepted<<"/"<<e.target<<" emitted "<<e.emitted<<'\n';}
+            else if(cmd=="inp"||cmd=="mesa"||cmd=="sealed"||cmd=="sic"||cmd=="sic-clean"||cmd=="sic-sealed"){if(s.lab().tick()!=0)throw std::runtime_error("save then reset before replacing specimen");s.sample(cmd=="inp"?Sample::InP:cmd=="mesa"?Sample::Mesa:cmd=="sealed"?Sample::SealedMesa:cmd=="sic"?Sample::SiCDamaged:cmd=="sic-clean"?Sample::SiCClean:Sample::SiCSealed);}
             else if(cmd=="mask"){int x;if(!(in>>x)||!s.editMaskColumn(x))throw std::runtime_error("mask edit requires fresh layered specimen and valid column");}
             else if(cmd=="source"||cmd=="bias"||cmd=="spread"){
                 unsigned n;if(!(in>>n)||n>100||!s.knob(cmd=="source"?0:cmd=="bias"?1:2,n))throw std::runtime_error("invalid normalized control or unavailable independent bias");

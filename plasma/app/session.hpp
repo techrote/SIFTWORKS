@@ -3,19 +3,23 @@
 #include "model/lab.hpp"
 #include "processes/etch_modes.hpp"
 #include "examples/mesa_fixture.hpp"
+#include "processes/ppde.hpp"
+#include "examples/sic_fixture.hpp"
 #include <array>
 #include <iterator>
 #include <sstream>
 #include <stdexcept>
 
 namespace sift::plasma::app {
-enum class Mode : unsigned { ReferenceEtch, CobraICP, CapacitiveRIE, CapacitivePE, ReferenceDeposit, Count };
-enum class Sample : unsigned { InP, Mesa, SealedMesa };
-constexpr unsigned modeCount=static_cast<unsigned>(Mode::Count);
+enum class Mode : unsigned { ReferenceEtch, CobraICP, CapacitiveRIE, CapacitivePE, ReferenceDeposit, PolishOrdinary, PolishSelective, Count };
+enum class Sample : unsigned { InP, Mesa, SealedMesa, SiCDamaged, SiCClean, SiCSealed };
+constexpr unsigned modeCount=static_cast<unsigned>(Mode::Count), legacyModeCount=5;
 constexpr unsigned id(Mode m) {return static_cast<unsigned>(m);}
 struct Knobs {unsigned source=70,bias=75,spread=20; bool operator==(const Knobs&) const=default;};
 inline bool named(Mode m){return m==Mode::CobraICP||m==Mode::CapacitiveRIE||m==Mode::CapacitivePE;}
-inline bool biasEditable(Mode m){return m!=Mode::CapacitiveRIE&&m!=Mode::CapacitivePE;}
+inline bool polishMode(Mode m){return m==Mode::PolishOrdinary||m==Mode::PolishSelective;}
+inline bool biasEditable(Mode m){return m!=Mode::CapacitiveRIE&&m!=Mode::CapacitivePE&&m!=Mode::PolishOrdinary;}
+inline bool spreadEditable(Mode m){return !polishMode(m);}
 inline processes::EtchMode processMode(Mode m){
     switch(m){case Mode::CobraICP:return processes::EtchMode::CobraICP;
     case Mode::CapacitiveRIE:return processes::EtchMode::CapacitiveRIE;
@@ -25,7 +29,7 @@ inline processes::EtchMode processMode(Mode m){
 inline const char* shortName(Mode m){
     switch(m){case Mode::ReferenceEtch:return "Reference etch";case Mode::CobraICP:return "Cobra ICP-RIE";
     case Mode::CapacitiveRIE:return "Capacitive RIE";case Mode::CapacitivePE:return "Capacitive PE";
-    case Mode::ReferenceDeposit:return "Reference film";default:return "Invalid";}
+    case Mode::ReferenceDeposit:return "Reference film";case Mode::PolishOrdinary:return "Ordinary SiC removal";case Mode::PolishSelective:return "PPDE-inspired selective";default:return "Invalid";}
 }
 class Session {
     Lab lab_{examples::layeredMesa().reference};
@@ -35,7 +39,12 @@ class Session {
         const auto& k=knobs_[id(mode_)];
         return {k.source,mode_==Mode::CobraICP?std::optional<unsigned>{k.bias}:std::nullopt,k.spread};
     }
+    processes::PolishLaw polish()const{
+        const auto& k=knobs_[id(mode_)];
+        return processes::polishLaw({k.source,k.bias},mode_==Mode::PolishSelective);
+    }
     Controls effective() const {
+        if(polishMode(mode_))return polish().controls;
         if(named(mode_))return processes::planEtch(processMode(mode_),processKnobs()).controls;
         const auto& k=knobs_[id(mode_)];
         return {mode_==Mode::ReferenceDeposit?Operation::Deposit:Operation::Etch,k.source,k.bias,k.spread};
@@ -48,22 +57,42 @@ public:
     const Knobs& knobs()const{return knobs_[id(mode_)];}
     Controls effectiveControls()const{return effective();}
     SourceProfile profile()const{
+        if(polishMode(mode_))return processes::canonicalPolishProfile(polish());
         return named(mode_)?processes::planEtch(processMode(mode_),processKnobs()).profile:referenceProfile(effective());
     }
     bool select(Mode m){if(id(m)>=modeCount)return false;mode_=m;sync();return true;}
     bool knob(unsigned i,unsigned v){
-        if(i>2||v>100||(i==1&&!biasEditable(mode_)))return false;
+        if(i>2||v>100||(i==1&&!biasEditable(mode_))||(i==2&&!spreadEditable(mode_)))return false;
         auto& k=knobs_[id(mode_)];
         if(i==0)k.source=v;else if(i==1)k.bias=v;else k.spread=v;
         sync();return true;
     }
-    Delta step(){return named(mode_)?processes::stepEtch(lab_,processMode(mode_),processKnobs()):lab_.step();}
+    Delta step(){
+        if(polishMode(mode_))return lab_.step(profile());
+        return named(mode_)?processes::stepEtch(lab_,processMode(mode_),processKnobs()):lab_.step();
+    }
+    struct Endpoint {std::uint64_t target=0,accepted=0,emitted=0;bool reached=false;};
+    // A comparative numerical endpoint: one actual weighted packet per event
+    // prevents overshooting the accepted-cell target. Source=0 remains zero.
+    Endpoint runPolishEndpoint(unsigned increment=300){
+        if(!polishMode(mode_)||increment>10000)throw std::invalid_argument("invalid polish endpoint");
+        const auto initial=lab_.ledger().acceptedEtch,start=lab_.ledger().emittedEtch;
+        const auto target=initial+increment;auto p=profile();p.packetsPerStep=1;
+        while(lab_.ledger().acceptedEtch<target&&lab_.etchRemaining()>0){
+            if(lab_.step(p).emitted==0)break;
+        }
+        return {increment,lab_.ledger().acceptedEtch-initial,lab_.ledger().emittedEtch-start,lab_.ledger().acceptedEtch==target};
+    }
     std::uint64_t remaining()const{return mode_==Mode::ReferenceDeposit?lab_.filmRemaining():lab_.etchRemaining();}
     void reset(){lab_.reset();sync();}
     void sample(Sample s){
         Section r;
         switch(s){case Sample::InP:r=inpRidge();break;case Sample::Mesa:r=examples::layeredMesa().reference;break;
-        case Sample::SealedMesa:r=examples::layeredMesa(true).reference;break;default:throw std::invalid_argument("unknown specimen");}
+        case Sample::SealedMesa:r=examples::layeredMesa(true).reference;break;
+        case Sample::SiCDamaged:r=examples::canonicalSiC(true,false);r.specimen="SiC damaged preparation trial";break;
+        case Sample::SiCClean:r=examples::canonicalSiC(false,false);r.specimen="SiC undamaged geometry control";break;
+        case Sample::SiCSealed:r=examples::canonicalSiC(true,true);r.specimen="SiC sealed damage control";break;
+        default:throw std::invalid_argument("unknown specimen");}
         lab_=Lab(std::move(r));sync();
     }
     bool canEditMask()const{
@@ -82,8 +111,12 @@ public:
         lab_=Lab(std::move(s));sync();return true;
     }
     void save(std::ostream& out)const{
-        out<<"SIFT_PLASMA_SESSION 1\n"<<id(mode_)<<'\n';
-        for(const auto& k:knobs_)out<<k.source<<' '<<k.bias<<' '<<k.spread<<'\n';
+        const bool damageHistory=std::any_of(lab_.history().begin(),lab_.history().end(),[](const HistoryEntry& e){return std::any_of(e.profile.damageBonus.begin(),e.profile.damageBonus.end(),[](auto v){return v!=0;});});
+        const bool extended=id(mode_)>=legacyModeCount||!lab_.reference().damage.empty()||damageHistory||
+            knobs_[id(Mode::PolishOrdinary)]!=Knobs{}||knobs_[id(Mode::PolishSelective)]!=Knobs{};
+        const unsigned version=extended?2:1;
+        out<<"SIFT_PLASMA_SESSION "<<version<<'\n'<<id(mode_)<<'\n';
+        for(unsigned i=0;i<(extended?modeCount:legacyModeCount);i++){const auto& k=knobs_[i];out<<k.source<<' '<<k.bias<<' '<<k.spread<<'\n';}
         lab_.save(out);
     }
     static Session load(std::istream& in,bool& legacy){
@@ -96,10 +129,10 @@ public:
             result.mode_=c.operation==Operation::Etch?Mode::ReferenceEtch:Mode::ReferenceDeposit;
             result.knobs_[id(result.mode_)]={c.source,c.bias,c.spread};result.sync();legacy=true;return result;
         }
-        if(magic!="SIFT_PLASMA_SESSION"||version!=1)throw std::runtime_error("unknown session version");
-        unsigned m;if(!(head>>m)||m>=modeCount)throw std::runtime_error("invalid session mode");
+        if(magic!="SIFT_PLASMA_SESSION"||(version!=1&&version!=2))throw std::runtime_error("unknown session version");
+        unsigned m;if(!(head>>m)||m>=(version==1?legacyModeCount:modeCount))throw std::runtime_error("invalid session mode");
         result.mode_=static_cast<Mode>(m);
-        for(auto& k:result.knobs_){
+        for(unsigned i=0;i<(version==1?legacyModeCount:modeCount);++i){auto& k=result.knobs_[i];
             if(!(head>>k.source>>k.bias>>k.spread)||k.source>100||k.bias>100||k.spread>100)
                 throw std::runtime_error("invalid session knobs");
         }
