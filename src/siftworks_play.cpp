@@ -1,0 +1,233 @@
+// GPL-3.0-only. Standalone Windows interface; the Granularity solver owns all grain positions.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include "siftworks.h"
+#include "fatal.h"
+#include <chrono>
+#include <fstream>
+#include <iomanip>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+constexpr float frameDt = 1.f / 60.f;
+struct Machine {
+    sift::Room room = sift::splitHopper();
+    Sim sim;
+    SimParams params;
+    sift::Run run;
+    std::vector<ParticleSample> particles;
+    unsigned tick = 0;
+    bool paused = true, cutaway = true;
+    Machine() { sim.load(room.scene, true); reset(); }
+    void reset() {
+        sim.reset(); sift::roomParams(room.scene, params); run.reset(room.stock);
+        tick = 0; paused = true; sim.snapshot(particles);
+    }
+    bool ended() const { return run.phase == sift::Phase::Complete || run.phase == sift::Phase::Failed; }
+    void key(WPARAM k) {
+        switch (k) {
+        case 'Q': run.target.angle = sift::tilt; break;
+        case 'W': run.target.angle = 0; break;
+        case 'E': run.target.angle = -sift::tilt; break;
+        case '1': run.target.gate[0] = run.target.gate[0] > .9f ? 0 : 1; break;
+        case '2': run.target.gate[1] = run.target.gate[1] > .9f ? 0 : 1; break;
+        case '3': run.target.gate[0] = run.target.gate[0] > .1f ? 0 : .40f; break;
+        case '4': run.target.gate[1] = run.target.gate[1] > .1f ? 0 : .40f; break;
+        case VK_SPACE: paused = !paused; break;
+        case VK_TAB: cutaway = !cutaway; break;
+        case 'R': reset(); break;
+        }
+    }
+    void advance() {
+        if (paused || ended()) return;
+        run.step(params, frameDt); sim.step(params, room.scene.substeps); ++tick;
+        if (tick % 4 == 0) sim.snapshot(particles);
+        if (tick % 12 == 0) run.observe(particles, .2f);
+    }
+};
+struct Image {
+    HDC dc = nullptr; HBITMAP bm = nullptr; HGDIOBJ previous = nullptr;
+    std::uint32_t* pixels = nullptr; int w, h;
+    Image(int width, int height): w(width), h(height) {
+        BITMAPINFO bi{}; bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER); bi.bmiHeader.biWidth=w;
+        bi.bmiHeader.biHeight=-h; bi.bmiHeader.biPlanes=1; bi.bmiHeader.biBitCount=32; bi.bmiHeader.biCompression=BI_RGB;
+        dc=CreateCompatibleDC(nullptr); bm=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,reinterpret_cast<void**>(&pixels),nullptr,0);
+        if (!dc || !bm || !pixels) throw std::runtime_error("Cannot create viewport");
+        previous=SelectObject(dc,bm);
+    }
+    ~Image(){if(dc&&previous)SelectObject(dc,previous); if(bm)DeleteObject(bm); if(dc)DeleteDC(dc);}
+    Image(const Image&)=delete;
+    void rect(int x,int y,int width,int height,COLORREF color) {
+        RECT r{x,y,x+width,y+height}; HBRUSH b=CreateSolidBrush(color); FillRect(dc,&r,b); DeleteObject(b);
+    }
+    void outline(std::initializer_list<POINT> p,COLORREF color,COLORREF edge) {
+        auto b=CreateSolidBrush(color); auto pen=CreatePen(PS_SOLID,1,edge);
+        auto ob=SelectObject(dc,b), op=SelectObject(dc,pen); Polygon(dc,p.begin(),int(p.size()));
+        SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(b);DeleteObject(pen);
+    }
+    void line(POINT a,POINT b,COLORREF color,int width=1) {
+        auto pen=CreatePen(PS_SOLID,width,color); auto op=SelectObject(dc,pen);
+        MoveToEx(dc,a.x,a.y,nullptr);LineTo(dc,b.x,b.y);SelectObject(dc,op);DeleteObject(pen);
+    }
+    void text(int x,int y,const std::wstring& s,COLORREF color,int size=15,bool bold=false) {
+        HFONT f=CreateFontW(-size,0,0,0,bold?FW_BOLD:FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+        auto prev=SelectObject(dc,f);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,color);
+        TextOutW(dc,x,y,s.c_str(),int(s.size()));SelectObject(dc,prev);DeleteObject(f);
+    }
+    void particle(int x,int y,int radius,const float* c,float variation) {
+        if (x+radius<0||x-radius>=w||y+radius<0||y-radius>=h) return;
+        const float inv=1.f/std::max(1,radius);
+        for (int dy=std::max(-radius,-y);dy<=std::min(radius,h-1-y);++dy)
+            for (int dx=std::max(-radius,-x);dx<=std::min(radius,w-1-x);++dx) {
+                float a=dx*inv,b=dy*inv,d=a*a+b*b;if(d>1.f)continue;
+                float l=(.48f+.52f*std::max(0.f,.80f*std::sqrt(1.f-d)-.3f*a-.45f*b))*variation;
+                auto sat=[&](float v){return unsigned(std::clamp(v*l*255.f,0.f,255.f));};
+                pixels[size_t(y+dy)*w+x+dx]=(sat(c[0])<<16)|(sat(c[1])<<8)|sat(c[2]);
+            }
+    }
+    bool save(const char* path) {
+        GdiFlush(); BITMAPFILEHEADER f{}; BITMAPINFOHEADER b{};
+        b.biSize=sizeof(b); b.biWidth=w;b.biHeight=-h;b.biPlanes=1;b.biBitCount=32;b.biCompression=BI_RGB;b.biSizeImage=DWORD(size_t(w)*h*4);
+        f.bfType=0x4d42;f.bfOffBits=sizeof(f)+sizeof(b);f.bfSize=f.bfOffBits+b.biSizeImage;
+        std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<char*>(&f),sizeof(f));out.write(reinterpret_cast<char*>(&b),sizeof(b));
+        out.write(reinterpret_cast<char*>(pixels),b.biSizeImage);return bool(out);
+    }
+};
+struct View {
+    int w,h; bool cut;
+    float pitch() const {return cut?.68f:.53f;}
+    float scale() const {return std::min((w-70.f)/3.78f,(h-306.f)/(1.64f+1.36f*pitch()));}
+    POINT project(Vec3 p) const {
+        float s=scale(), a=cut?.42f:.60f, b=pitch();
+        return {LONG(w*.5f+s*(p.x+a*p.z)), LONG(h-186.f+s*(b*(p.z-.68f)-p.y))};
+    }
+    float depth(Vec3 p) const {return p.z+.21f*p.y-.12f*p.x;}
+};
+std::wstring percent(float v) {return std::to_wstring(int(std::lround(v*100.f)))+L"%";}
+std::wstring seconds(float v) {wchar_t buf[32]{};swprintf_s(buf,L"%.1f s",v);return buf;}
+void render(Image& im,const Machine& m) {
+    const int w=im.w,h=im.h; View v{w,h,m.cutaway};auto p=[&](float x,float y,float z){return v.project({x,y,z});};
+    im.rect(0,0,w,h,RGB(14,19,22));
+    im.outline({p(-1.43f,0,-.68f),p(1.43f,0,-.68f),p(1.43f,0,.68f),p(-1.43f,0,.68f)},RGB(34,43,47),RGB(72,90,95));
+    for(float x=-1.4f;x<1.43f;x+=.14f)im.line(p(x,0,-.68f),p(x,0,.68f),RGB(42,53,57));
+    for(float z=-.65f;z<.68f;z+=.17f)im.line(p(-1.43f,0,z),p(1.43f,0,z),RGB(42,53,57));
+    constexpr COLORREF stockColors[]={RGB(240,178,59),RGB(92,169,239)};
+    for(int i=0;i<2;++i) {
+        auto b=sift::bins[i];auto color=i?RGB(26,64,94):RGB(86,63,25);
+        im.outline({p(b.left,0,b.front),p(b.right,0,b.front),p(b.right,0,b.back),p(b.left,0,b.back)},color,stockColors[i]);
+        im.line(p(b.left,.003f,b.front),p(b.right,.003f,b.back),stockColors[i]);
+    }
+    // The cutaway omits only selected foreground CAST FRAME grains from drawing;
+    // all contacts remain live. No stock or actuator is ever omitted.
+    std::vector<const ParticleSample*> ordered;ordered.reserve(m.particles.size());
+    for(auto& g:m.particles) {
+        if(g.material>=unsigned(m.room.scene.matCount))continue;
+        if(m.cutaway&&g.material==2&&g.position.y>.012f&&(g.position.z>.32f||(g.position.y>1.17f&&std::abs(g.position.z)<.015f)))continue;
+        ordered.push_back(&g);
+    }
+    std::sort(ordered.begin(),ordered.end(),[&](auto a,auto b){return v.depth(a->position)<v.depth(b->position);});
+    GdiFlush();
+    for(auto g:ordered) {
+        const auto q=v.project(g->position);const auto& c=m.room.scene.mat[g->material].color;
+        float variation=.90f+.19f*float((g->id*37)%61)/60.f;
+        im.particle(q.x,q.y,std::max(1,int(v.scale()*g->radius+.7f)),c,variation);
+    }
+    // Leaders correspond to real receiver footprints and physical gate position; stock colors are semantic.
+    for(int i=0;i<2;++i) {
+        const auto b=sift::bins[i];auto q=p((b.left+b.right)*.5f,b.top+.035f,b.back);
+        im.line({q.x,q.y},{q.x,q.y-22},stockColors[i],2);
+        im.text(q.x-42,q.y-41,i?L"EAST BIN":L"WEST BIN",stockColors[i],14,true);
+    }
+    im.rect(0,0,w,93,RGB(22,31,36));im.line({0,92},{w,92},RGB(74,94,101));
+    im.text(18,10,L"SIFTWORKS  /  SPLIT HOPPER",RGB(224,236,237),23,true);
+    im.text(18,39,L"Q / W / E   Tilt west / level / east      1 / 2   Full gate toggle      3 / 4   Meter 40%",RGB(164,188,192),15);
+    im.text(18,63,L"Space   Run / pause      Tab   Cutaway / full view      R   Retry      Esc   Exit",RGB(164,188,192),15);
+    const int y=h-164;im.rect(0,y,w,164,RGB(22,31,36));im.line({0,y},{w,y},RGB(74,94,101));
+    const auto& r=m.run;
+    std::wstring phase=r.phase==sift::Phase::Complete?L"ORDER FULFILLED / R TO RETRY":r.phase==sift::Phase::Failed?L"ORDER FAILED / R TO RETRY":
+        !r.valid?L"INVALID READBACK":m.paused?L"PAUSED / SET ACTUATORS":r.phase==sift::Phase::Ready?L"READY / CHOOSE CHUTE":L"SORTING LIVE STOCK";
+    const auto resultColor=r.phase==sift::Phase::Complete?RGB(101,222,159):r.phase==sift::Phase::Failed||!r.valid?RGB(255,110,90):RGB(233,207,145);
+    im.text(18,y+8,phase,resultColor,18,true);
+    im.text(w-232,y+10,L"TIME   "+seconds(std::max(0.f,sift::roundSeconds-r.elapsed))+L" REMAIN",RGB(196,218,222),14,true);
+    int column=(w-56)/2;
+    for(int i=0;i<2;++i) {
+        int x=18+i*(column+20);const auto c=r.counts[i];const auto n=r.charge[i];auto color=stockColors[i];
+        im.rect(x,y+36,column,111,RGB(32,44,49));
+        im.text(x+10,y+43,i?L"02   COBALT GRIT  ->  EAST":L"01   CITRON SAND  ->  WEST",color,15,true);
+        im.text(x+10,y+65,L"Settled "+std::to_wstring(c.correct)+L" / "+std::to_wstring(n)+L"   (goal "+std::to_wstring(r.quota(i))+L")",RGB(225,234,235),14);
+        int bar=column-20;im.rect(x+10,y+86,bar,6,RGB(56,74,80));
+        im.rect(x+10,y+86,int(bar*(n?float(c.correct)/n:0)),6,color);
+        int goal=x+10+int(bar*.82f);im.line({goal,y+84},{goal,y+94},RGB(235,239,231),2);
+        im.text(x+10,y+98,L"Gate "+percent(r.actuators.at.gate[i])+L" / target "+percent(r.target.gate[i])+L"   Held "+std::to_wstring(c.hopper),RGB(176,200,204),14);
+        im.text(x+10,y+121,L"Wrong "+std::to_wstring(c.wrong)+L"   Spill "+std::to_wstring(c.spill)+L"   Moving "+std::to_wstring(c.moving),c.wrong*10u>n?RGB(255,124,100):RGB(176,200,204),14);
+    }
+    const auto tiltName=[](float a){return a>.07f?L"WEST":a<-.07f?L"EAST":L"LEVEL";};
+    im.text(16,102,L"CHUTE "+std::wstring(tiltName(r.actuators.at.angle))+L"  /  TARGET "+tiltName(r.target.angle),RGB(168,207,207),14,true);
+    im.text(w-224,102,m.cutaway?L"CUTAWAY (COLLISIONS INTACT)":L"FULL MACHINE",RGB(137,168,173),13);
+}
+struct Window {
+    Machine m;
+    std::chrono::steady_clock::time_point last=std::chrono::steady_clock::now();
+    double budget=0;
+    void update(){
+        auto now=std::chrono::steady_clock::now();
+        budget+=std::min(.1,std::chrono::duration<double>(now-last).count());last=now;
+        if(m.paused||m.ended()){budget=0;return;}
+        for(int i=0;i<2&&budget>=frameDt;++i,budget-=frameDt)m.advance();
+        budget=std::min(budget,double(frameDt));
+    }
+};
+LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
+    if(msg==WM_NCCREATE)SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
+    auto v=reinterpret_cast<Window*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));if(!v)return DefWindowProcW(hwnd,msg,wp,lp);
+    try {
+        switch(msg){
+        case WM_ERASEBKGND:return 1;
+        case WM_PAINT:{RECT rc{};GetClientRect(hwnd,&rc);PAINTSTRUCT ps{};HDC dc=BeginPaint(hwnd,&ps);
+            if(rc.right>=700&&rc.bottom>=500){Image im(rc.right,rc.bottom);render(im,v->m);BitBlt(dc,0,0,im.w,im.h,im.dc,0,0,SRCCOPY);}EndPaint(hwnd,&ps);return 0;}
+        case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize={860,660};return 0;
+        case WM_TIMER:v->update();InvalidateRect(hwnd,nullptr,FALSE);return 0;
+        case WM_KEYDOWN:
+            if(!(lp&(1LL<<30))){if(wp==VK_ESCAPE)DestroyWindow(hwnd);else v->m.key(wp);InvalidateRect(hwnd,nullptr,FALSE);}return 0;
+        case WM_KILLFOCUS:v->m.paused=true;return 0;
+        case WM_DESTROY:KillTimer(hwnd,1);PostQuitMessage(0);return 0;
+        }
+    }catch(const std::exception& e){MessageBoxA(hwnd,e.what(),"SIFTWORKS error",MB_OK|MB_ICONERROR);DestroyWindow(hwnd);return 0;}
+    return DefWindowProcW(hwnd,msg,wp,lp);
+}
+int witness(){
+    setFatalQuiet(true);
+    Machine m; Image im(1280,820);
+    auto capture=[&](const char* path){render(im,m);if(!im.save(path))throw std::runtime_error("Cannot save actual render");};
+    auto frames=[&](unsigned n){for(unsigned i=0;i<n&&!m.ended();++i)m.advance();};
+    capture("sift-ready.bmp");
+    // Same input handlers as the real window: meter, pause, advance, toggle and reset.
+    m.key('Q');m.key('3');m.key(VK_SPACE);frames(150);capture("sift-metered.bmp");
+    auto partial=m.run.actuators.at.gate[0];auto heldBlue=m.run.counts[1].hopper;
+    m.key(VK_SPACE);auto frozenTick=m.tick;frames(90);bool frozen=m.tick==frozenTick;
+    capture("sift-paused.bmp");m.key('R');bool restored=m.paused&&m.tick==0&&m.run.counts[0].hopper==m.room.stock[0]&&m.run.counts[1].hopper==m.room.stock[1];
+    m.key('Q');m.key(VK_SPACE);frames(48);m.key('1');frames(660);capture("sift-west.bmp");
+    m.key('1');m.key('E');frames(48);m.key('2');frames(960);capture("sift-complete.bmp");
+    bool complete=m.run.phase==sift::Phase::Complete&&m.run.valid&&m.sim.stats().badParticles==0;
+    std::ofstream out("sift-view-witness.txt");
+    out<<"partial="<<partial<<" opposite_held="<<heldBlue<<" pause_frozen="<<frozen<<" reset="<<restored<<"\n"
+       <<"win="<<complete<<" ticks="<<m.tick<<" grains="<<m.particles.size()<<" accepted="<<m.run.counts[0].correct<<"/"<<m.run.counts[1].correct
+       <<" wrong="<<m.run.counts[0].wrong<<"/"<<m.run.counts[1].wrong<<" spill="<<m.run.counts[0].spill<<"/"<<m.run.counts[1].spill<<" bad="<<m.sim.stats().badParticles<<"\n";
+    m.key('R');m.key('E');m.key(VK_SPACE);frames(48);m.key('1');frames(720);m.key(VK_TAB);capture("sift-wrong.bmp");
+    bool contrasted=m.run.valid&&m.run.counts[0].wrong>m.room.stock[0]*9/10&&m.run.counts[0].correct==0;
+    out<<"wrong_side="<<contrasted<<" wrong_amber="<<m.run.counts[0].wrong<<" retained_blue="<<m.run.counts[1].hopper<<" bad="<<m.sim.stats().badParticles<<"\n";
+    return complete&&contrasted&&frozen&&restored&&std::abs(partial-.4f)<.001f&&heldBlue==m.room.stock[1]?0:4;
+}
+}
+int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show) try {
+    if(std::wstring(args)==L"--witness"){try{return witness();}catch(const std::exception& e){std::ofstream("sift-view-error.txt")<<e.what();return 3;}}
+    Window v;WNDCLASSW cls{};cls.hInstance=inst;cls.lpfnWndProc=proc;cls.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));cls.lpszClassName=L"SiftworksMachine";
+    if(!RegisterClassW(&cls))return 1;
+    HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"SIFTWORKS - Split Hopper",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
+    if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);MSG msg{};
+    while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return int(msg.wParam);
+} catch(const std::exception& e) {MessageBoxA(nullptr,e.what(),"SIFTWORKS startup error",MB_OK|MB_ICONERROR);return 3;}

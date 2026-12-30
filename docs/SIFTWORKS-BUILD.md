@@ -50,3 +50,26 @@ g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic src/siftworks_test.cpp -o /tm
 g++ -std=c++20 -Wall -Wextra -Werror -pedantic -fsyntax-only src/siftworks_gpu.cpp
 ```
 These commands test room construction and sample classification; they cannot establish that stock flows through the designed hardware.
+
+## Compact standalone Windows CUDA/GDI game
+
+This target needs the ordinary x64 VS Developer Command Prompt, CMake 3.29+, Ninja, a compatible CUDA Toolkit and driver, but **no Vulkan SDK or submodule build**. It does not change the upstream editor. The target links the existing solver and scene code directly, renders real sampled particle positions and uses the very same sorting state and actuators as the source viewer mode. The offscreen witness exercises the same key handler and renderer as the interactive window.
+
+From a configured developer shell (set the actual CUDA toolkit path, and choose the architecture for your GPU):
+
+```powershell
+cmake -S standalone -B build/siftworks-play -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=75 -DCUDAToolkit_ROOT=C:/path/to/CUDA
+cmake --build build/siftworks-play
+.\build\siftworks-play\siftworks-play.exe
+```
+
+Run the native offscreen verification from a disposable working folder:
+
+```powershell
+$exe = (Resolve-Path .\build\siftworks-play\siftworks-play.exe).Path
+New-Item -ItemType Directory -Force build\visual-witness | Out-Null
+Push-Location build\visual-witness
+try { $p = Start-Process $exe -ArgumentList '--witness' -WindowStyle Hidden -PassThru -Wait; Get-Content sift-view-witness.txt; if ($p.ExitCode -ne 0) { throw "Witness failed $($p.ExitCode)" } } finally { Pop-Location }
+```
+
+The witness writes actual starting, partial-flow, paused, accepted-west, fulfilled, and contaminated East renders as BMPs and a text report. The native witness checks both finite charges and independent gates, a correct order, intentionally wrong amber routing, and reset. The stand-alone camera has a cutaway that suppresses only rendering selected cast frame grains, never stock, actuated plates or collisions; Tab shows the complete machine. No simulated or graphical frame rate claim is implied by offscreen witness runtime. Pause on focus loss prevents unattended live grain advancement.
