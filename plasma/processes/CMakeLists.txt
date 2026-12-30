@@ -17,3 +17,10 @@ target_compile_features(siftworks-plasma-processes PUBLIC cxx_std_20)
 add_executable(siftworks-plasma-stage-b-check tests/stage_b_witness.cpp)
 target_link_libraries(siftworks-plasma-stage-b-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-stage-b COMMAND siftworks-plasma-stage-b-check)
+
+# Stage D process-lane toy cyclic etch demonstration using the canonical Lab.
+target_sources(siftworks-plasma-processes PRIVATE drie.cpp ../examples/silicon_trench.cpp)
+add_executable(siftworks-plasma-stage-d-check tests/stage_d_witness.cpp)
+target_link_libraries(siftworks-plasma-stage-d-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-stage-d COMMAND siftworks-plasma-stage-d-check)
+set_tests_properties(siftworks-plasma-stage-d PROPERTIES PASS_REGULAR_EXPRESSION "Stage D canonical cyclic material and matched controls executed." FAIL_REGULAR_EXPRESSION "FAIL:")
