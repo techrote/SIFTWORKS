@@ -103,3 +103,9 @@ add_executable(siftworks-plasma-grid-void-check tests/grid_void_witness.cpp)
 target_link_libraries(siftworks-plasma-grid-void-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-grid-void COMMAND siftworks-plasma-grid-void-check)
 set_tests_properties(siftworks-plasma-grid-void PROPERTIES PASS_REGULAR_EXPRESSION "Virtual grid void census PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Editable fictional layer gallery and actual canonical sequence checkpoints.
+add_executable(siftworks-plasma-layer-gallery-check tests/layer_gallery_witness.cpp)
+target_link_libraries(siftworks-plasma-layer-gallery-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-layer-gallery COMMAND siftworks-plasma-layer-gallery-check)
+set_tests_properties(siftworks-plasma-layer-gallery PROPERTIES PASS_REGULAR_EXPRESSION "Virtual layer gallery PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
