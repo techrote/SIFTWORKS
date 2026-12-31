@@ -23,7 +23,7 @@ bool rowsEqual(const processes::WorkflowReadout& a,const processes::WorkflowRead
     return a.window.begin==b.window.begin&&a.window.end==b.window.end&&a.removed==b.removed&&
         a.present==b.present&&a.newFilm==b.newFilm&&a.unreachableFilm==b.unreachableFilm&&
         a.columnsWithSubstrate==b.columnsWithSubstrate&&a.deepestRemovedCell==b.deepestRemovedCell&&
-        a.interfaces==b.interfaces&&a.severity==b.severity;
+        a.interfaces==b.interfaces&&a.severity==b.severity&&a.origins==b.origins;
 }
 void compare(ReadoutCache& cache,const Session& s) {
     const auto& l=cache.live(s);

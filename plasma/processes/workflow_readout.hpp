@@ -25,6 +25,14 @@ struct SeverityCensus {
     std::array<MaterialInterfaces,4> faceBins{}; // by severity of retained substrate cell
     bool operator==(const SeverityCensus&) const=default;
 };
+// Coordinate provenance across the three exact grids; not a thickness or a
+// calibrated measure. Original access is classified across the entire grid.
+struct FilmOrigins {
+    std::uint64_t removedStillEmpty=0, removedRefilled=0;
+    std::uint64_t originalOpenFilm=0, originalEnclosedFilm=0;
+    std::uint64_t originalEnclosedOpened=0, newlyOpenedFilm=0;
+    bool operator==(const FilmOrigins&) const=default;
+};
 struct WorkflowReadout {
     FeatureWindow window;
     Counts removed{}, present{};
@@ -34,6 +42,7 @@ struct WorkflowReadout {
     // Film cell can belong to a neighbouring region.
     std::array<MaterialInterfaces,material_count> interfaces{};
     SeverityCensus severity{};
+    FilmOrigins origins{};
 };
 // Capture real before-etch, after-etch, after-coat checkpoints of one specimen.
 // Reject incompatible or non-monotone stages. The denominator is a retained

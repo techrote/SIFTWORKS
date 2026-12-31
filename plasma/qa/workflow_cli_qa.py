@@ -93,6 +93,7 @@ def observations(early, late, windows):
     require((severity is None) == (etched_severity is None) == (coated_severity is None),
             "availability persists")
     accessible = open_air(etch, w, h)
+    original_access = open_air(before, w, h)
     rows = {}
     display = []
 
@@ -118,6 +119,16 @@ def observations(early, late, windows):
                 deepest = max(deepest, max((y - ys[0] + 1 for y in ys if etch[y][x] != before[y][x]), default=0))
         region("new_film_cells", len(films))
         region("inaccessible_film_cells", len(films - accessible))
+        removed_sites = {(x, y) for x, y in positions if before[y][x] != etch[y][x]}
+        original_voids = {(x, y) for x, y in positions if before[y][x] == 0}
+        original_enclosed = original_voids - original_access
+        newly_opened = original_enclosed & accessible
+        region("removed_sites_still_empty", len(removed_sites - films))
+        region("removed_sites_refilled_by_film", len(removed_sites & films))
+        region("film_original_open_void", len(films & original_access))
+        region("film_original_enclosed_void", len(films & original_enclosed))
+        region("original_enclosed_void_opened_by_removal", len(newly_opened))
+        region("film_newly_opened_original_void", len(films & newly_opened))
         region("columns_with_substrate", sum(any(substrate(etch[y][x]) for y in range(h)) for x in range(a, b)))
         region("deepest_removed_cell", deepest)
         region("severity_measured", int(severity is not None))
@@ -156,6 +167,8 @@ def observations(early, late, windows):
         def coverage(ids, e, c):
             return " ".join(f"{sum(c[i,d] for i in ids)}/{sum(e[i,d] for i in ids)}" for d in DIRECTIONS)
 
+        display.append(f"[{a},{b}) Removed sites | still empty {len(removed_sites - films)} | refilled by film {len(removed_sites & films)} cells")
+        display.append(f"[{a},{b}) Original void | film open/enclosed {len(films & original_access)}/{len(films & original_enclosed)} | newly opened {len(newly_opened)} | film there {len(films & newly_opened)}")
         display.append(f"[{a},{b}) All materials | removed {sum(removed.values())} | film {len(films)} | inaccessible {len(films-accessible)} | deepest {deepest} | coated/exposed up/side/down " + coverage(range(8), exposed, covered))
         for i, label in enumerate(MATERIALS):
             emit("material", i, label, "removed_cells", "none", removed[i])

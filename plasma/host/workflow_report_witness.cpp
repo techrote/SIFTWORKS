@@ -43,6 +43,17 @@ void verify(const Session& s,bool severity){
         check(region("new_film_cells")==r.newFilm&&region("inaccessible_film_cells")==r.unreachableFilm,"actual film census");
         check(region("columns_with_substrate")==r.columnsWithSubstrate&&region("deepest_removed_cell")==r.deepestRemovedCell,"region metrics");
         check(region("severity_measured")==unsigned(severity),"absent severity distinct");
+        const auto& o=r.origins;
+        check(region("removed_sites_still_empty")==o.removedStillEmpty&&
+              region("removed_sites_refilled_by_film")==o.removedRefilled,"removed coordinates report");
+        check(region("film_original_open_void")==o.originalOpenFilm&&
+              region("film_original_enclosed_void")==o.originalEnclosedFilm,"original void film report");
+        check(region("original_enclosed_void_opened_by_removal")==o.originalEnclosedOpened&&
+              region("film_newly_opened_original_void")==o.newlyOpenedFilm,"newly opened coordinates report");
+        check(workflowLine(r,workflowRecess).find("refilled by film "+std::to_string(o.removedRefilled))!=std::string::npos,
+              "shared removed coordinates display");
+        check(workflowLine(r,workflowVoid).find("film there "+std::to_string(o.newlyOpenedFilm))!=std::string::npos,
+              "shared newly opened display");
         for(unsigned m=0;m<material_count;++m){
             auto removed=value("material",m,"removed_cells"),present=value("material",m,"live_cells");
             check(removed==r.removed[m]&&present==r.present[m],"material row parity");

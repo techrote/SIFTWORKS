@@ -51,6 +51,7 @@ std::vector<WorkflowReadout> measureWorkflow(const Section& before,
             throw std::invalid_argument("workflow changed retained severity");
     }
     const auto accessible=openFromTop(etched);
+    const auto originalAccess=openFromTop(before);
     std::vector<WorkflowReadout> result;result.reserve(windows.size());
     for(const auto& w:windows){
         WorkflowReadout r;r.window=w;r.severity.measured=!before.damage.empty();
@@ -72,10 +73,21 @@ std::vector<WorkflowReadout> measureWorkflow(const Section& before,
                 }
                 if(substrate(a)&&first<0)first=y;
                 if(a!=b){
+                    if(c==Material::Film)++r.origins.removedRefilled;
+                    else ++r.origins.removedStillEmpty;
                     ++r.removed[id(a)];
                     if(substrate(a))r.deepestRemovedCell=std::max(r.deepestRemovedCell,unsigned(y-first+1));
                 }
+                if(a==Material::Empty&&!originalAccess[j]&&accessible[j])
+                    ++r.origins.originalEnclosedOpened;
                 if(b!=c){
+                    if(a==Material::Empty){
+                        if(originalAccess[j])++r.origins.originalOpenFilm;
+                        else {
+                            ++r.origins.originalEnclosedFilm;
+                            if(accessible[j])++r.origins.newlyOpenedFilm;
+                        }
+                    }
                     ++r.newFilm;if(!accessible[j])++r.unreachableFilm;
                 }
                 if(!substrate(b))continue;
