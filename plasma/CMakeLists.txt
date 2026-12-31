@@ -56,3 +56,8 @@ add_test(NAME siftworks-plasma-stage-e-boundary COMMAND siftworks-plasma-stage-e
 add_executable(siftworks-plasma-deposition-session-check host/deposition_session_witness.cpp)
 target_link_libraries(siftworks-plasma-deposition-session-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-deposition-session COMMAND siftworks-plasma-deposition-session-check)
+
+add_executable(siftworks-plasma-surface-nano-qa qa/surface_nano_competition.cpp)
+target_link_libraries(siftworks-plasma-surface-nano-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-surface-nano-competition COMMAND siftworks-plasma-surface-nano-qa)
+
