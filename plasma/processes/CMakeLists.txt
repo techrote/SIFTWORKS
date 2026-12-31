@@ -133,3 +133,8 @@ add_executable(siftworks-plasma-fresh-picture-check tests/fresh_picture_stencil_
 target_link_libraries(siftworks-plasma-fresh-picture-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-fresh-picture COMMAND siftworks-plasma-fresh-picture-check)
 set_tests_properties(siftworks-plasma-fresh-picture PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture stencil PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+# Read-only fictional palette edit observation, not Session or process history.
+add_executable(siftworks-plasma-picture-edit-observation-check tests/picture_edit_observation_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-edit-observation-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-edit-observation COMMAND siftworks-plasma-picture-edit-observation-check)
+set_tests_properties(siftworks-plasma-picture-edit-observation PROPERTIES PASS_REGULAR_EXPRESSION "Fictional picture edit observation: [0-9]+ checks passed" FAIL_REGULAR_EXPRESSION "FAIL:")
