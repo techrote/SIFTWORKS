@@ -227,7 +227,7 @@ void chamber(HDC dc,RECT card,const Session& s){
             unsigned v=peak?unsigned(q.retained*210/peak):0;
             fill(dc,box(left+(q.x+r)*unit,top+(q.y+r)*unit,unit,unit),RGB(v/3,20+v,30+v));
         }
-        const auto mark=[&](int x,int y,COLORREF c){int xx=left+(x+r)*unit,yy=top+(y+r)*unit;fill(dc,box(xx,yy,std::max(2,unit),std::max(2,unit)),c);};
+        const auto mark=[&](int x,int y,COLORREF c){int xx=left+(x+r)*unit,yy=top+(y+r)*unit;fill(dc,box(xx,yy,unit,unit),c);};
         mark(f->spec.sourceX,f->spec.sourceY,RGB(255,215,88));
         if(f->spec.sinkWeight)mark(f->spec.sinkX,f->spec.sinkY,RGB(240,88,185));
         const int y=top+size+6,w=width(card)-20;
