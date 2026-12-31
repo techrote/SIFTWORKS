@@ -97,3 +97,9 @@ add_executable(siftworks-plasma-endpoint-compare-check tests/experiment_compare_
 target_link_libraries(siftworks-plasma-endpoint-compare-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-endpoint-compare COMMAND siftworks-plasma-endpoint-compare-check)
 set_tests_properties(siftworks-plasma-endpoint-compare PROPERTIES PASS_REGULAR_EXPRESSION "Virtual endpoint comparison PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Geometry-only fictional grid topology readout, independent of mode selection.
+add_executable(siftworks-plasma-grid-void-check tests/grid_void_witness.cpp)
+target_link_libraries(siftworks-plasma-grid-void-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-grid-void COMMAND siftworks-plasma-grid-void-check)
+set_tests_properties(siftworks-plasma-grid-void PROPERTIES PASS_REGULAR_EXPRESSION "Virtual grid void census PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
