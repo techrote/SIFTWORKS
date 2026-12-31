@@ -121,3 +121,9 @@ add_executable(siftworks-plasma-film-patch-check tests/film_patch_witness.cpp)
 target_link_libraries(siftworks-plasma-film-patch-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-film-patch COMMAND siftworks-plasma-film-patch-check)
 set_tests_properties(siftworks-plasma-film-patch PROPERTIES PASS_REGULAR_EXPRESSION "Virtual film patch picture PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Purely visual paired repeated-motif comparison, committed reference/current grid.
+add_executable(siftworks-plasma-paired-picture-check tests/paired_picture_witness.cpp)
+target_link_libraries(siftworks-plasma-paired-picture-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-paired-picture COMMAND siftworks-plasma-paired-picture-check)
+set_tests_properties(siftworks-plasma-paired-picture PROPERTIES PASS_REGULAR_EXPRESSION "Virtual paired picture PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
