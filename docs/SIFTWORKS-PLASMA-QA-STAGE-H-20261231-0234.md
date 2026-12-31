@@ -1,4 +1,4 @@
-# Stage H qualification - independent educational disk and site diagnostics
+# Stage H qualification — independent educational disk and site diagnostics
 
 Base: SIFTWORKS draft #1 at 65123cddc14830eda5b0835f77453564a483de59. Process files copied byte-for-byte: chamber_field.cpp 6807bf79832c7b29607607233e1930a896060cc1, chamber_field.hpp bf2056990c048e27c857d05a5a2f09fcbe32ae8f. No engine, process family, Lab, UI or shared CMake changed.
 
