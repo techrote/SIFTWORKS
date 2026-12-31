@@ -111,3 +111,8 @@ add_test(NAME siftworks-plasma-card-ui COMMAND siftworks-plasma-card-ui-check)
 add_executable(siftworks-plasma-coating-ui-check host/coating_observation_ui_witness.cpp)
 target_link_libraries(siftworks-plasma-coating-ui-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-coating-ui COMMAND siftworks-plasma-coating-ui-check)
+
+# App presentation for bounded, read-only committed virtual activity history.
+add_executable(siftworks-plasma-activity-ui-check host/activity_chronicle_ui_witness.cpp)
+target_link_libraries(siftworks-plasma-activity-ui-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-activity-ui COMMAND siftworks-plasma-activity-ui-check)
