@@ -1,4 +1,12 @@
 cmake_minimum_required(VERSION 3.29)
+# CPU-only plasma lab can configure without CUDA/HIP, Vulkan or editor dependencies.
+option(SIFTWORKS_PLASMA_ONLY "Build only the standalone plasma lab" OFF)
+if(SIFTWORKS_PLASMA_ONLY)
+  project(SiftworksPlasma LANGUAGES CXX)
+  enable_testing()
+  add_subdirectory(plasma)
+  return()
+endif()
 option(SAND_AMD "Build for AMD GPUs with HIP. Needs a build folder of its own." OFF)
 set(CMAKE_CUDA_ARCHITECTURES 89 CACHE STRING "Local default. Release builds specify all targets.")
 if(SAND_AMD)
@@ -72,12 +80,20 @@ else()
 endif()
 target_include_directories(sim PUBLIC src)
 
+add_executable(siftworks-check src/siftworks_test.cpp)
+add_test(NAME siftworks-host COMMAND siftworks-check)
+add_executable(siftworks-native src/siftworks_gpu.cpp)
+target_link_libraries(siftworks-native PRIVATE sim)
+# Run explicitly while tuning the first room on a real CUDA/HIP device.
+# Keep this distinct from stock Granularity's unmodified solver tests.
+
 add_executable(sand-bench src/bench.cpp)
 target_link_libraries(sand-bench PRIVATE sim)
 
 add_executable(sand-check-ids src/identity_test.cpp)
 target_link_libraries(sand-check-ids PRIVATE sim)
 enable_testing()
+add_subdirectory(plasma)
 add_executable(sand-check-viewer src/viewer_test.cpp)
 target_link_libraries(sand-check-viewer PRIVATE sim)
 add_test(NAME viewer-budget COMMAND sand-check-viewer)

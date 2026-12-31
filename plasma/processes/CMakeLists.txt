@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: GPL-3.0-only
+cmake_minimum_required(VERSION 3.20)
+# Supports both independent Process Lane CPU proof and inclusion in the shared
+# plasma CMake tree. Always consumes the same model implementation.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(SiftworksEtchProcesses LANGUAGES CXX)
+    enable_testing()
+endif()
+if(NOT TARGET siftworks-plasma-model)
+    add_library(siftworks-plasma-model STATIC ../model/lab.cpp)
+    target_include_directories(siftworks-plasma-model PUBLIC "..")
+    target_compile_features(siftworks-plasma-model PUBLIC cxx_std_20)
+endif()
+add_library(siftworks-plasma-processes STATIC etch_modes.cpp ../examples/mesa_fixture.cpp)
+target_link_libraries(siftworks-plasma-processes PUBLIC siftworks-plasma-model)
+target_compile_features(siftworks-plasma-processes PUBLIC cxx_std_20)
+add_executable(siftworks-plasma-stage-b-check tests/stage_b_witness.cpp)
+target_link_libraries(siftworks-plasma-stage-b-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-stage-b COMMAND siftworks-plasma-stage-b-check)
+
+# Stage D process-lane toy cyclic etch demonstration using the canonical Lab.
+target_sources(siftworks-plasma-processes PRIVATE drie.cpp ../examples/silicon_trench.cpp)
+add_executable(siftworks-plasma-stage-d-check tests/stage_d_witness.cpp)
+target_link_libraries(siftworks-plasma-stage-d-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-stage-d COMMAND siftworks-plasma-stage-d-check)
+set_tests_properties(siftworks-plasma-stage-d PROPERTIES PASS_REGULAR_EXPRESSION "Stage D canonical cyclic material and matched controls executed." FAIL_REGULAR_EXPRESSION "FAIL:")
+# Stage E continuous deposition plus pre-integration surface-cycle reference.
+target_sources(siftworks-plasma-processes PRIVATE deposition.cpp ../examples/coating_fixture.cpp)
+add_executable(siftworks-plasma-stage-e-check tests/stage_e_witness.cpp)
+target_link_libraries(siftworks-plasma-stage-e-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-stage-e COMMAND siftworks-plasma-stage-e-check)
+set_tests_properties(siftworks-plasma-stage-e PROPERTIES PASS_REGULAR_EXPRESSION "native qualitative continuous films and staged saturation witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Stage F independent patterned growth reference.
+target_sources(siftworks-plasma-processes PRIVATE nanogrowth.cpp ../examples/nanogrowth_fixture.cpp)
+add_executable(siftworks-plasma-stage-f-check tests/stage_f_witness.cpp)
+target_link_libraries(siftworks-plasma-stage-f-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-stage-f COMMAND siftworks-plasma-stage-f-check)
+set_tests_properties(siftworks-plasma-stage-f PROPERTIES PASS_REGULAR_EXPRESSION "Stage F patterned growth witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+# Stage G independent beam geometry and separate donor exchange.
+target_sources(siftworks-plasma-processes PRIVATE beam_exchange.cpp ../examples/beam_fixture.cpp)
+add_executable(siftworks-plasma-stage-g-check tests/stage_g_witness.cpp)
+target_link_libraries(siftworks-plasma-stage-g-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-stage-g COMMAND siftworks-plasma-stage-g-check)
+set_tests_properties(siftworks-plasma-stage-g PROPERTIES PASS_REGULAR_EXPRESSION "Stage G beam exchange witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Stage H independent unitless chamber field reference.
+target_sources(siftworks-plasma-processes PRIVATE chamber_field.cpp)
+add_executable(siftworks-plasma-stage-h-field-check tests/stage_h_field_witness.cpp)
+target_link_libraries(siftworks-plasma-stage-h-field-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-stage-h-field COMMAND siftworks-plasma-stage-h-field-check)
+set_tests_properties(siftworks-plasma-stage-h-field PROPERTIES PASS_REGULAR_EXPRESSION "Stage H toy field witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Stage H/I fixed-checkpoint feature and interface readout.
+target_sources(siftworks-plasma-processes PRIVATE workflow_readout.cpp)
+add_executable(siftworks-plasma-workflow-check tests/workflow_readout_witness.cpp)
+target_link_libraries(siftworks-plasma-workflow-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-workflow COMMAND siftworks-plasma-workflow-check)
+set_tests_properties(siftworks-plasma-workflow PROPERTIES PASS_REGULAR_EXPRESSION "Stage H/I workflow readout PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Actual preparation -> coating checkpoints and residual severity census.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    target_sources(siftworks-plasma-processes PRIVATE ppde.cpp ../examples/sic_fixture.cpp)
+endif()
+add_executable(siftworks-plasma-sic-workflow-check tests/sic_workflow_witness.cpp)
+target_link_libraries(siftworks-plasma-sic-workflow-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-sic-workflow COMMAND siftworks-plasma-sic-workflow-check)
+set_tests_properties(siftworks-plasma-sic-workflow PROPERTIES PASS_REGULAR_EXPRESSION "SiC preparation coating workflow PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Geometry-only editable region layout suggestions for compound checkpoints.
+target_sources(siftworks-plasma-processes PRIVATE workflow_layouts.cpp)
+add_executable(siftworks-plasma-layout-check tests/workflow_layouts_witness.cpp)
+target_link_libraries(siftworks-plasma-layout-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-workflow-layout COMMAND siftworks-plasma-layout-check)
+set_tests_properties(siftworks-plasma-workflow-layout PROPERTIES PASS_REGULAR_EXPRESSION "Reference layout witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Read-only staged virtual experiments against the canonical Session.
+add_executable(siftworks-plasma-experiment-template-check tests/workflow_experiments_witness.cpp)
+target_link_libraries(siftworks-plasma-experiment-template-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-experiment-template COMMAND siftworks-plasma-experiment-template-check)
+set_tests_properties(siftworks-plasma-experiment-template PROPERTIES PASS_REGULAR_EXPRESSION "Virtual experiment templates PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Coating-only history, actual phase and independent reference-access contrasts.
+add_executable(siftworks-plasma-coating-observation-check tests/coating_experiment_witness.cpp)
+target_link_libraries(siftworks-plasma-coating-observation-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-coating-observation COMMAND siftworks-plasma-coating-observation-check)
+set_tests_properties(siftworks-plasma-coating-observation PROPERTIES PASS_REGULAR_EXPRESSION "Virtual coating observation PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Read-only committed event chronology; selection and pending phases stay separate.
+add_executable(siftworks-plasma-activity-chronicle-check tests/activity_chronicle_witness.cpp)
+target_link_libraries(siftworks-plasma-activity-chronicle-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-activity-chronicle COMMAND siftworks-plasma-activity-chronicle-check)
+set_tests_properties(siftworks-plasma-activity-chronicle PROPERTIES PASS_REGULAR_EXPRESSION "Virtual activity chronicle PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Independent saved endpoints, actual material agreement and shared virtual windows.
+add_executable(siftworks-plasma-endpoint-compare-check tests/experiment_compare_witness.cpp)
+target_link_libraries(siftworks-plasma-endpoint-compare-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-endpoint-compare COMMAND siftworks-plasma-endpoint-compare-check)
+set_tests_properties(siftworks-plasma-endpoint-compare PROPERTIES PASS_REGULAR_EXPRESSION "Virtual endpoint comparison PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Geometry-only fictional grid topology readout, independent of mode selection.
+add_executable(siftworks-plasma-grid-void-check tests/grid_void_witness.cpp)
+target_link_libraries(siftworks-plasma-grid-void-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-grid-void COMMAND siftworks-plasma-grid-void-check)
+set_tests_properties(siftworks-plasma-grid-void PROPERTIES PASS_REGULAR_EXPRESSION "Virtual grid void census PASS" FAIL_REGULAR_EXPRESSION "FAIL:")

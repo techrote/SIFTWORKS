@@ -1,0 +1,32 @@
+name: Plasma CPU model checks
+on:
+  pull_request:
+    paths:
+      - 'plasma/**'
+      - '.github/workflows/siftworks-plasma-host.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'plasma/**'
+      - '.github/workflows/siftworks-plasma-host.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure standalone CPU plasma project
+        run: cmake -S plasma -B plasma-build -DCMAKE_BUILD_TYPE=Release
+      - name: Build standalone plasma targets
+        run: cmake --build plasma-build --config Release --parallel 2
+      - name: Run CPU CTest suite
+        run: ctest --test-dir plasma-build -C Release --output-on-failure --no-tests=error
+
