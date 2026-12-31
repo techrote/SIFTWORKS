@@ -13,6 +13,8 @@
 #include "examples/nanogrowth_fixture.hpp"
 #include "examples/beam_fixture.hpp"
 #include "processes/beam_exchange.hpp"
+#include "processes/workflow_readout.hpp"
+#include <iomanip>
 #include <array>
 #include <iterator>
 #include <sstream>
@@ -52,6 +54,28 @@ inline const char* shortName(Mode m){
 inline bool fieldMode(Mode m){return named(m)||continuousMode(m)||m==Mode::ReferenceEtch||m==Mode::ReferenceDeposit;}
 class Session {
     Lab lab_{examples::layeredMesa().reference};
+    std::optional<Lab> afterEtch_;
+    std::vector<processes::FeatureWindow> regions_;
+    void clearWorkflow(){afterEtch_.reset();regions_.clear();}
+    static bool sameEntry(const HistoryEntry& a,const HistoryEntry& b){
+        const auto& x=a.delta;const auto& y=b.delta;
+        return a.controls==b.controls&&a.profile==b.profile&&x.emitted==y.emitted&&x.etched==y.etched&&
+          x.deposited==y.deposited&&x.escaped==y.escaped&&x.blocked==y.blocked&&x.rejected==y.rejected&&
+          a.surfaceCommit==b.surfaceCommit&&a.emittedA==b.emittedA&&a.activatedA==b.activatedA&&a.nanoShape==b.nanoShape&&a.beamState==b.beamState;
+    }
+    void validateWorkflow()const{
+        if(!afterEtch_)return;
+        if(mode_!=Mode::ReferenceDeposit&&!continuousMode(mode_)&&effective().operation!=Operation::Etch)throw std::runtime_error("unsupported workflow mode");
+        const auto& c=*afterEtch_;const auto& h=lab_.history();const auto& e=c.history();
+        if(c.reference()!=lab_.reference()||e.empty()||e.size()>h.size()||c.ledger().emittedFilm||
+           c.controls().operation!=Operation::Etch||
+           !std::equal(e.begin(),e.end(),h.begin(),sameEntry)||
+           std::any_of(e.begin(),e.end(),[](const auto& x){return x.controls.operation!=Operation::Etch;})||
+           std::any_of(h.begin()+e.size(),h.end(),[](const auto& x){return x.controls.operation!=Operation::Deposit;})||
+           c.etchRemaining()!=lab_.etchRemaining()||c.filmRemaining()+c.ledger().emittedFilm!=lab_.filmRemaining()+lab_.ledger().emittedFilm)
+            throw std::runtime_error("invalid retained workflow checkpoint");
+        (void)processes::measureWorkflow(lab_.reference(),c.section(),lab_.section(),regions_);
+    }
     Mode mode_=Mode::CobraICP;
     std::optional<processes::Field> field_;
     LaunchColumns fieldColumns_;
@@ -168,6 +192,31 @@ public:
     Session& operator=(Session&&)=default;
     const Lab& lab()const{return lab_;}
     Mode mode()const{return mode_;}
+    const Lab* afterEtch()const{return afterEtch_?&*afterEtch_:nullptr;}
+    const auto& regions()const{return regions_;}
+    bool setRegions(std::vector<processes::FeatureWindow> next){
+        if(next.empty()||next.size()>3)return false;
+        int last=0;for(auto w:next){if(w.begin<last||w.end<=w.begin||w.end>lab_.section().width)return false;last=w.end;}
+        regions_=std::move(next);return true;
+    }
+    bool captureAfterEtch(){
+        if(afterEtch_||!lab_.tick()||effective().operation!=Operation::Etch||surface_||
+           deepMode(mode_)||beamMode(mode_)||lab_.ledger().emittedFilm||
+           std::any_of(lab_.history().begin(),lab_.history().end(),[](const auto& e){return e.controls.operation!=Operation::Etch;}))return false;
+        if(regions_.empty()){const int w=lab_.section().width;if(w<3)setRegions({{0,w}});else setRegions({{0,w/3},{w/3,2*w/3},{2*w/3,w}});}
+        afterEtch_=lab_;try{validateWorkflow();}catch(...){afterEtch_.reset();throw;}return true;
+    }
+    std::vector<processes::WorkflowReadout> workflow()const{
+        if(!afterEtch_)return {};
+        return processes::measureWorkflow(lab_.reference(),afterEtch_->section(),lab_.section(),regions_);
+    }
+    bool shiftRegionBoundary(int column){
+        if(regions_.size()!=3||regions_[0].end!=regions_[1].begin||regions_[1].end!=regions_[2].begin)return false;
+        auto next=regions_;
+        int i=std::abs(column-next[0].end)<=std::abs(column-next[1].end)?0:1;
+        if(column<=next[i].begin||column>=next[i+1].end)return false;
+        next[i].end=next[i+1].begin=column;return setRegions(std::move(next));
+    }
     const Knobs& knobs()const{return knobs_[id(mode_)];}
     Controls effectiveControls()const{return effective();}
     SourceProfile profile()const{
@@ -186,6 +235,7 @@ public:
     bool select(Mode m){
         if(id(m)>=modeCount)return false;
         if(m==mode_)return true;
+        if(afterEtch_&&m!=Mode::ReferenceDeposit&&!continuousMode(m))return false;
         if(surface_||(field_&&!fieldMode(m)))return false;
         // A cyclic trial has a single verifiable phase history. Preserve it;
         // use Save and Reset before choosing a different operation.
@@ -223,6 +273,7 @@ public:
         const auto& k=knobs();return {k.source!=0,k.bias>=25,k.bias>=50,int(std::min(4u,k.spread/20u))-2};
     }
     Delta step(){
+        if(afterEtch_&&effective().operation!=Operation::Deposit)return {};
         if(field_)return lab_.step(profile(),&fieldColumns_);
         if(beamMode(mode_)){
             if(!beam_)throw std::logic_error("select a fresh beam terrace");
@@ -268,7 +319,7 @@ public:
     // A comparative numerical endpoint: one actual weighted packet per event
     // prevents overshooting the accepted-cell target. Source=0 remains zero.
     Endpoint runPolishEndpoint(unsigned increment=300){
-        if(!polishMode(mode_)||increment>10000)throw std::invalid_argument("invalid polish endpoint");
+        if(afterEtch_||!polishMode(mode_)||increment>10000)throw std::invalid_argument("invalid polish endpoint");
         const auto initial=lab_.ledger().acceptedEtch,start=lab_.ledger().emittedEtch;
         const auto target=initial+increment;auto p=profile();p.packetsPerStep=1;
         while(lab_.ledger().acceptedEtch<target&&lab_.etchRemaining()>0){
@@ -277,7 +328,7 @@ public:
         return {increment,lab_.ledger().acceptedEtch-initial,lab_.ledger().emittedEtch-start,lab_.ledger().acceptedEtch==target};
     }
     std::uint64_t remaining()const{if(mode_==Mode::ALD)return surface_?1:std::min(surfaceRemainingA(),surfaceRemainingB());return effective().operation==Operation::Deposit?lab_.filmRemaining():lab_.etchRemaining();}
-    void reset(){surface_.reset();lab_.reset();resetCursor();if(mode_==Mode::NanoCVD)nano_=rebuildNano();if(beamMode(mode_))beam_=rebuildBeam(mode_);sync();}
+    void reset(){clearWorkflow();surface_.reset();lab_.reset();resetCursor();if(mode_==Mode::NanoCVD)nano_=rebuildNano();if(beamMode(mode_))beam_=rebuildBeam(mode_);sync();}
     void sample(Sample s){
         if(surface_)throw std::logic_error("finish pending surface cycle or reset before replacing specimen");
         Section r;
@@ -289,7 +340,7 @@ public:
         case Sample::Trench:r=examples::siliconTrenches().section;break;case Sample::SealedTrench:r=examples::siliconTrenches(true).section;break;case Sample::Coating:r=examples::coatingTopography();break;
         case Sample::Beam:r=examples::beamFacet();break;case Sample::Nano:r=nanoFixture().section;break;case Sample::NanoUnseeded:r=nanoFixture(true).section;break;
         default:throw std::invalid_argument("unknown specimen");}
-        surface_.reset();nano_.reset();beam_.reset();
+        clearWorkflow();surface_.reset();nano_.reset();beam_.reset();
         const bool nanoSample=s==Sample::Nano||s==Sample::NanoUnseeded;
         if(field_&&(nanoSample||s==Sample::Beam)){field_.reset();fieldColumns_.clear();}
         const bool beamSample=s==Sample::Beam;
@@ -313,7 +364,7 @@ public:
         s.specimen="GaN/AlGaN edited mask (fresh trial)";
         // Explicit fresh editable specimen: default normalized seed/stocks, no
         // history can be silently dropped because only tick-zero is editable.
-        lab_=Lab(std::move(s));sync();return true;
+        clearWorkflow();lab_=Lab(std::move(s));sync();return true;
     }
     void save(std::ostream& out)const{
         const bool damageHistory=std::any_of(lab_.history().begin(),lab_.history().end(),[](const HistoryEntry& e){return std::any_of(e.profile.damageBonus.begin(),e.profile.damageBonus.end(),[](auto v){return v!=0;});});
@@ -324,7 +375,7 @@ public:
         const bool nano=id(mode_)==id(Mode::NanoCVD)||knobs_[id(Mode::NanoCVD)]!=Knobs{}||
             std::any_of(lab_.history().begin(),lab_.history().end(),[](const HistoryEntry& e){return e.nanoShape!=0;});
         const bool beam=beamMode(mode_)||knobs_[id(Mode::BeamEtch)]!=Knobs{}||knobs_[id(Mode::BeamDeposit)]!=Knobs{};
-        const unsigned version=field_?7:beam?6:nano?5:dep?4:deep?3:extended?2:1;
+        const unsigned version=(afterEtch_||!regions_.empty())?8:field_?7:beam?6:nano?5:dep?4:deep?3:extended?2:1;
         out<<"SIFT_PLASMA_SESSION "<<version<<'\n'<<id(mode_)<<'\n';
         for(unsigned i=0;i<(version>=6?modeCount:version==5?nanoModeCount:version==4?depositionModeCount:version==3?deepModeCount:version==2?damageModeCount:legacyModeCount);i++){const auto& k=knobs_[i];out<<k.source<<' '<<k.bias<<' '<<k.spread<<'\n';}
         if(deepMode(mode_))processes::saveDeepEtchCursor(out,deepStyle(mode_),deepKnobs(),deepCursor_);
@@ -332,7 +383,13 @@ public:
             auto p=pendingSurface();
             out<<(p?static_cast<unsigned>(p->phase()):0)<<' '<<(p?p->ledgerA().emitted:0)<<' '<<(p?p->ledgerB().emitted:0)<<'\n';
         }
+        if(version==8)out<<bool(field_)<<'\n';
         if(field_){const auto& f=field_->spec;out<<static_cast<unsigned>(f.family)<<' '<<f.radius<<' '<<f.sourceX<<' '<<f.sourceY<<' '<<f.sinkX<<' '<<f.sinkY<<' '<<f.sourceWeight<<' '<<f.sinkWeight<<' '<<f.spread<<'\n';}
+        if(version==8){
+            out<<regions_.size();for(auto w:regions_)out<<' '<<w.begin<<' '<<w.end;out<<'\n';
+            out<<bool(afterEtch_)<<'\n';
+            if(afterEtch_){std::ostringstream checkpoint;afterEtch_->save(checkpoint);out<<std::quoted(checkpoint.str())<<'\n';}
+        }
         lab_.save(out);
     }
     static Session load(std::istream& in,bool& legacy){
@@ -346,7 +403,7 @@ public:
             result.mode_=c.operation==Operation::Etch?Mode::ReferenceEtch:Mode::ReferenceDeposit;
             result.knobs_[id(result.mode_)]={c.source,c.bias,c.spread};result.sync();legacy=true;return result;
         }
-        if(magic!="SIFT_PLASMA_SESSION"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7))throw std::runtime_error("unknown session version");
+        if(magic!="SIFT_PLASMA_SESSION"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8))throw std::runtime_error("unknown session version");
         unsigned m;if(!(head>>m)||m>=(version==1?legacyModeCount:version==2?damageModeCount:version==3?deepModeCount:version==4?depositionModeCount:version==5?nanoModeCount:modeCount))throw std::runtime_error("invalid session mode");
         result.mode_=static_cast<Mode>(m);
         for(unsigned i=0;i<(version==1?legacyModeCount:version==2?damageModeCount:version==3?deepModeCount:version==4?depositionModeCount:version==5?nanoModeCount:modeCount);++i){auto& k=result.knobs_[i];
@@ -361,14 +418,25 @@ public:
         unsigned surfacePhase=0;std::uint64_t a=0,b=0;
         if(version>=4&&(!(head>>surfacePhase>>a>>b)||surfacePhase>3||
             (!surfacePhase&&(a||b))||(surfacePhase&&result.mode_!=Mode::ALD)))throw std::runtime_error("invalid pending coating header");
-        if(version==7){
+        unsigned hasField=version==7;
+        if(version==8&&(!(head>>hasField)||hasField>1))throw std::runtime_error("invalid field flag");
+        if(hasField){
             processes::FieldSpec f;unsigned family;
             if(!fieldMode(result.mode_)||!(head>>family>>f.radius>>f.sourceX>>f.sourceY>>f.sinkX>>f.sinkY>>f.sourceWeight>>f.sinkWeight>>f.spread)||family>3)
                 throw std::runtime_error("invalid saved field setup");
             f.family=static_cast<processes::FieldFamily>(family);
             result.field_=processes::sampleField(f);
         }
+        std::vector<processes::FeatureWindow> windows;
+        if(version==8){
+            unsigned n,checkpoint;if(!(head>>n)||n>3)throw std::runtime_error("invalid region count");
+            for(unsigned i=0;i<n;++i){processes::FeatureWindow w;if(!(head>>w.begin>>w.end))throw std::runtime_error("invalid region");windows.push_back(w);}
+            if(!(head>>checkpoint)||checkpoint>1)throw std::runtime_error("invalid checkpoint flag");
+            if(checkpoint){std::string saved;if(!(head>>std::quoted(saved)))throw std::runtime_error("invalid checkpoint body");std::istringstream body(saved);result.afterEtch_=Lab::load(body);}
+        }
         result.lab_=Lab::load(head);
+        if(!windows.empty()&&!result.setRegions(std::move(windows)))throw std::runtime_error("invalid saved regions");
+        result.validateWorkflow();
         result.rebuildFieldColumns();
         if(surfacePhase)result.restoreSurface(surfacePhase,a,b);
         if(result.mode_==Mode::NanoCVD){

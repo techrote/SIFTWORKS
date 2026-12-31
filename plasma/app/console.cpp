@@ -22,6 +22,17 @@ void wafer(const Session& s){
     std::cout<<'\n';
 }
 void choose(Session& s,Mode m){if(!s.select(m))throw std::runtime_error("Finish pending ALD cycle or reset deep etch; NanoCVD/beam require an unmodified compatible trial");}
+void workflow(const Session& s){
+    if(!s.afterEtch()){std::cout<<"No immutable after-etch checkpoint. Use checkpoint after etching.\n";return;}
+    std::cout<<"After-etch checkpoint step "<<s.afterEtch()->tick()<<" | grid cells and orthogonal face incidences (not thickness)\n";
+    for(const auto& r:s.workflow()){
+        std::cout<<"["<<r.window.begin<<","<<r.window.end<<") removed by material 0..7:";
+        for(auto n:r.removed)std::cout<<" "<<n;
+        std::cout<<" | new film "<<r.newFilm<<" inaccessible "<<r.unreachableFilm<<" depth "<<r.deepestRemovedCell<<"\n";
+        for(unsigned m=0;m<material_count;++m){auto a=r.interfaces[m];if(a[0].exposed+a[1].exposed+a[2].exposed)
+            std::cout<<" material "<<m<<" coated/exposed up side down "<<a[0].coated<<"/"<<a[0].exposed<<" "<<a[1].coated<<"/"<<a[1].exposed<<" "<<a[2].coated<<"/"<<a[2].exposed<<"\n";}
+    }
+}
 void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto c=s.effectiveControls();auto x=l.ledger();auto p=s.profile();
  std::cout<<l.reference().specimen<<" | "<<shortName(s.mode())<<" | step "<<l.tick()
     <<" | source/bias/spread "<<c.source<<'/'<<c.bias<<'/'<<c.spread<<" | direct "<<p.directFraction
@@ -62,7 +73,7 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
 int main(){
     Session s;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | workflow | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -71,6 +82,13 @@ int main(){
             if(cmd=="run"){unsigned n;if(!(in>>n)||n>1000)throw std::runtime_error("enter 0..1000 steps");for(unsigned i=0;i<n;i++)s.step();}
             else if(cmd=="step")s.step();
             else if(cmd=="wafer")wafer(s);
+            else if(cmd=="checkpoint"){if(!s.captureAfterEtch())throw std::runtime_error("checkpoint needs etch-only history and can be captured once; reset to replace");}
+            else if(cmd=="regions"){
+                std::vector<processes::FeatureWindow> windows;int b,e;
+                while(in>>std::ws&&!in.eof()){if(!(in>>b>>e))throw std::runtime_error("expected region begin/end pairs");windows.push_back({b,e});}
+                if(!s.setRegions(std::move(windows)))throw std::runtime_error("use 1..3 ordered nonoverlapping region intervals");
+            }
+            else if(cmd=="workflow")workflow(s);
             else if(cmd=="field"){
                 std::string kind;in>>kind;
                 if(kind=="off"){if(!s.setField(std::nullopt))throw std::runtime_error("reset before changing field");}
