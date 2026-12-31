@@ -85,3 +85,9 @@ add_executable(siftworks-plasma-coating-observation-check tests/coating_experime
 target_link_libraries(siftworks-plasma-coating-observation-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-coating-observation COMMAND siftworks-plasma-coating-observation-check)
 set_tests_properties(siftworks-plasma-coating-observation PROPERTIES PASS_REGULAR_EXPRESSION "Virtual coating observation PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Read-only committed event chronology; selection and pending phases stay separate.
+add_executable(siftworks-plasma-activity-chronicle-check tests/activity_chronicle_witness.cpp)
+target_link_libraries(siftworks-plasma-activity-chronicle-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-activity-chronicle COMMAND siftworks-plasma-activity-chronicle-check)
+set_tests_properties(siftworks-plasma-activity-chronicle PROPERTIES PASS_REGULAR_EXPRESSION "Virtual activity chronicle PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
