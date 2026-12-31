@@ -73,3 +73,9 @@ add_executable(siftworks-plasma-layout-check tests/workflow_layouts_witness.cpp)
 target_link_libraries(siftworks-plasma-layout-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-workflow-layout COMMAND siftworks-plasma-layout-check)
 set_tests_properties(siftworks-plasma-workflow-layout PROPERTIES PASS_REGULAR_EXPRESSION "Reference layout witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Read-only staged virtual experiments against the canonical Session.
+add_executable(siftworks-plasma-experiment-template-check tests/workflow_experiments_witness.cpp)
+target_link_libraries(siftworks-plasma-experiment-template-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-experiment-template COMMAND siftworks-plasma-experiment-template-check)
+set_tests_properties(siftworks-plasma-experiment-template PROPERTIES PASS_REGULAR_EXPRESSION "Virtual experiment templates PASS" FAIL_REGULAR_EXPRESSION "FAIL:")

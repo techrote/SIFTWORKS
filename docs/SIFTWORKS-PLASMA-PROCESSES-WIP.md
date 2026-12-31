@@ -273,3 +273,30 @@ g++ -std=c++20 -O2 -Wall -Wextra -Werror -Wno-error=unused-variable -Iplasma pla
 ```
 
 Engine handoff: expose `processes::referenceLayouts(session.lab().reference())` as explicitly named reference measurement options, then pass the chosen preset's copied `windows` to `Session::setRegions`. Do not reapply automatically after a user's edits or derive from current evolving film. Existing canonical persistence is sufficient; no new serialization format required. Keep existing manually edited windows accessible and label the catalogue's geometry meaning separately from actual face counts and severity. Whole reference is a single measurement; two-visible-band layout and thirds permit the app's existing three-window boundary edit. No new app controls were introduced by this process-owned patch.
+
+## 31 December 2026 06:04 UTC — Read-only staged virtual experiment templates
+
+Exact base `0a388c825bfee31884cb56c150dcf9629ee68a93` (reference measurement selector integrated). Added `examples/workflow_experiments.hpp`, a small header-only example catalogue using existing canonical Session and mode identities, plus process-owned native witness and CMake registration. It suggests a copy of an editable pair of **virtual mode choices** with a comparison question, provenance and a read-only current-stage hint. There are no physical parameters, equipment recipes, automatic stepping, model mutations, sample switches, or automatic measurement layout resets. Choices remain local values; current authoritative model/session state continues to persist in the existing format. No app/engine/QA changes.
+
+Applicability derives from reference geometry and severity rather than names: masked Mesa (including user-edited mask columns), exact InP ridge geometry, exact SiC reference/damage combinations. A changed substrate cell or unrelated sample does not inherit an inappropriate suggestion. Sealed variants identified independently. The curated choices only use canonical monotone preparation/film modes compatible with existing checkpoint support; ALD/beam/deep/nano histories are not silently converted or credited. A present field incompatible with a suggested mode pair returns unavailable. An already progressed or mismatched history returns review-existing rather than assuming it followed a selected template. The stage hint is advisory—not verification of the exact mode used for every past entry, a proof of an endpoint, or a real-world recipe.
+
+Native test manually chose mode pairs, executed existing Session steps, captured the actual immutable checkpoint, switched using Session::select, applied a source-off no-op control then observed actual coating, and saved/reopened and continued exactly. It explicitly verifies that catalogue/readiness never changes serialized Session, editable template copies are not aliases, and user region gaps survive sample evolution and persistence rather than being replaced by suggested defaults. All values below are fictional grid-cell counts only; the witness uses short numerical trials (not calibrated durations, equal-removal comparisons, or physical settings).
+
+| Virtual sample | Accepted removed substrate at capture | Accepted virtual Film after continuation |
+|---|---:|---:|
+| Open Mesa | 171 | 609 |
+| Sealed Mesa | 0 | 571 |
+| InP ridge | 175 | 626 |
+| Damaged SiC | 145 | 612 |
+| Clean SiC | 145 | 580 |
+| Sealed SiC | 0 | 361 |
+
+Sealed mask-cap Film is not substrate coating: matched sealed cases have zero exposed/covered substrate incidence. No healing or comparative material quality claims. The test uses the existing independent workflow ledger and actual native grid; it does not count nominal recipes or surface images.
+
+Cloud GCC native C++20 Release direct build **326 explicit checks passed**; existing unrelated nanogrowth unused-variable warning only. CMake registration is present; CMake target itself not run on this host. No GUI/Windows/hardware claim. Reproduction:
+```sh
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -Wno-error=unused-variable -Iplasma plasma/model/lab.cpp plasma/processes/*.cpp plasma/examples/*.cpp plasma/processes/tests/workflow_experiments_witness.cpp -o workflow-experiments
+./workflow-experiments
+```
+
+Engine handoff: present `examples::experimentTemplate(session.lab().reference())` as an optional, explicitly manual experiment card. User can choose a different supported preparation/film mode from the returned copied descriptor; call `experimentStage(session, choice)` to display context, then use normal Session actions only when explicitly requested by the user. Existing session and user knobs/windows remain authoritative; do not reset, select sample, overwrite custom regions, set controls or start simulation merely on entering the card. If inapplicable or resumed/mismatched, offer review instead of blindly applying a workflow. No persisted workflow-choice schema needed for this first optional card; expose that the choice is not a saved procedure. Later integrate user-selectable separate open/sealed/clean reference comparison cards, same virtual comparison questions and genuinely preserved before/after receipts rather than repeating the already shipped region selector.
