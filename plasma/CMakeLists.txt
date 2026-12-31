@@ -146,3 +146,8 @@ add_test(NAME siftworks-plasma-chamber-viewport COMMAND siftworks-plasma-chamber
 add_executable(siftworks-plasma-film-inspection-check host/film_patch_inspection_witness.cpp)
 target_link_libraries(siftworks-plasma-film-inspection-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-film-inspection COMMAND siftworks-plasma-film-inspection-check)
+
+# Engine-owned explicit paired virtual picture inspection and coordinate witness.
+add_executable(siftworks-plasma-paired-inspection-check host/paired_picture_inspection_witness.cpp)
+target_link_libraries(siftworks-plasma-paired-inspection-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-paired-inspection COMMAND siftworks-plasma-paired-inspection-check)

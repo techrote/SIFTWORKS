@@ -5,6 +5,7 @@
 #include "app/coating_observation.hpp"
 #include "app/activity_chronicle_view.hpp"
 #include "app/endpoint_compare_view.hpp"
+#include "app/paired_picture_inspection.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -106,7 +107,7 @@ void status(const Session& s){if(s.sequence())std::cout<<s.sequenceText()<<'\n';
 int main(){
     Session s;CardPlan plan;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -171,6 +172,18 @@ int main(){
                 auto left=loadEndpoint(request.left),right=loadEndpoint(request.right);
                 auto result=requireEndpointComparison(left,right,request.windows);
                 for(std::size_t i=0;i<result.regions.size();++i)std::cout<<endpointRegionText(result,i)<<'\n';
+            }
+            else if(cmd=="pair-picture"){
+                std::string left,right,span,orientation,extra;
+                if(!(in>>left>>right>>span>>orientation)||(in>>extra)||(orientation!="forward"&&orientation!="reflected"))
+                    throw std::runtime_error("pair-picture LEFT_START RIGHT_START SPAN forward|reflected");
+                const auto plan=parsePairPlan(left,right,span,s.lab().reference().width,orientation=="reflected");
+                PairedPictureInspection picture;
+                if(!plan||!picture.configure(s,*plan))throw std::runtime_error("Picture pair refused: ordered disjoint equal intervals required");
+                const auto* view=picture.view(s);
+                std::cout<<PairedPictureInspection::summary(*view)<<'\n'
+                    <<"Picture colour changes (neither/left/right/both): "<<view->changed[0]<<"/"<<view->changed[1]<<"/"<<view->changed[2]<<"/"<<view->changed[3]<<" | committed entries "<<view->committedEntries<<'\n'
+                    <<"Fictional picture comparison only; no alignment, measurement-window or session edits.\n";
             }
             else if(cmd=="workflow")workflow(s);
             else if(cmd=="report"){

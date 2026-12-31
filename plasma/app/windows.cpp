@@ -13,6 +13,7 @@
 #include "app/region_layout.hpp"
 #include "app/readout_cache.hpp"
 #include "app/film_patch_inspection.hpp"
+#include "app/paired_picture_inspection.hpp"
 #include "app/experiment_card.hpp"
 #include "app/coating_observation.hpp"
 #include "app/activity_chronicle_view.hpp"
@@ -33,7 +34,7 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures };
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool layoutAction(Action a){return a>=Action::LayoutWhole&&a<=Action::LayoutBands;}
@@ -43,6 +44,7 @@ struct App {
     Session session;
     mutable ReadoutCache readouts;
     mutable FilmPatchInspection filmPatches;
+    mutable PairedPictureInspection pairedPictures;
     CardPlan cardPlan;
     bool running=false, editMask=false,damageOverlay=true,editRegions=false,compareEtched=true;
     int dragging=-1, mouseX=-1,mouseY=-1,chamberScroll=0;
@@ -77,7 +79,7 @@ struct App {
             chamberScroll=0;running=false;editMask=false;editRegions=false;
             if(session.sequence()){message="Clear the authored sequence before replacing the specimen.";return;}
             if(session.pendingSurface()){message="Finish pending ALD cycle or Reset before replacing specimen.";return;}
-            session.sample(static_cast<Sample>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::InP)));cardPlan.clear();damageOverlay=true;
+            session.sample(static_cast<Sample>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::InP)));cardPlan.clear();pairedPictures.clear();damageOverlay=true;
             message="Fresh specimen loaded; selected tool settings retained.";return;
         }
         if(a>=Action::FieldOff&&a<=Action::FieldSpot){
@@ -121,11 +123,11 @@ struct App {
                 message=session.sequenceText();
             }else advance();
             break;
-        case Action::Reset:chamberScroll=0;running=false;editMask=false;editRegions=false;session.reset();cardPlan.clear();message="Reference restored; source stock and history reset.";break;
+        case Action::Reset:chamberScroll=0;running=false;editMask=false;editRegions=false;session.reset();cardPlan.clear();pairedPictures.clear();message="Reference restored; source stock and history reset.";break;
         case Action::EditMask:running=false;editRegions=false;
-            editMask=session.canEditMask()&&!editMask;message=editMask?"Mask edit: click a reference column to toggle its row-17 mask.":"Mask edit off (only fresh layered specimens).";break;
+            editMask=session.canEditMask()&&!editMask;if(editMask)pairedPictures.clear();message=editMask?"Mask edit: click a reference column to toggle its row-17 mask.":"Mask edit off (only fresh layered specimens).";break;
         case Action::DamageOverlay:damageOverlay=!damageOverlay;break;
-        case Action::FilmPatches:filmPatches.toggle();message=filmPatches.enabled()?"Film picture patches: click committed live Film to inspect; original-coordinate counts, pending excluded.":"Film picture patch view off.";break;
+        case Action::FilmPatches:filmPatches.toggle();if(filmPatches.enabled())pairedPictures.clear();message=filmPatches.enabled()?"Film picture patches: click committed live Film to inspect; original-coordinate counts, pending excluded.":"Film picture patch view off.";break;
         case Action::Endpoint:running=false;editMask=false;
             try{auto e=session.runPolishEndpoint();message=std::string(e.reached?"Endpoint reached: ":"Endpoint not reached: ")+std::to_string(e.accepted)+" / "+std::to_string(e.target)+" cells; emitted "+std::to_string(e.emitted)+".";}catch(const std::exception& e){message=e.what();}break;
         default:break;
@@ -159,7 +161,7 @@ Layout layout(const App& a,int w,int h){
     x=20;y=164;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");add(125,Action::BeamSample,"Beam terrace");add(95,Action::IBE,"IBE removal");add(95,Action::IBD,"IBD transfer");add(142,Action::Sequence,"Virtual sequence");add(106,Action::Gallery,"Layer gallery");
     x=20;y=196;add(72,Action::FieldOff,"Field off");add(60,Action::FieldDome,"Dome");add(60,Action::FieldPlate,"Plate");add(60,Action::FieldCloud,"Cloud");add(55,Action::FieldSpot,"Spot");add(118,Action::Checkpoint,"Freeze after etch");add(98,Action::Regions,"Edit regions");add(102,Action::Compare,a.compareEtched?"Show original":"Show etched");
     add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");add(112,Action::FilmPatches,a.filmPatches.enabled()?"Patches on":"Film patches");
-    x=20;y=228;add(124,Action::LayoutWhole,"Use whole");add(126,Action::LayoutThirds,"Use thirds");add(142,Action::LayoutBands,"Use visible bands");add(138,Action::ExperimentCard,"Experiment card");add(166,Action::CoatingObservation,"Coating observation");add(142,Action::ActivityChronicle,"Activity chronicle");add(130,Action::CompareSaves,"Compare saves");
+    x=20;y=228;add(124,Action::LayoutWhole,"Use whole");add(126,Action::LayoutThirds,"Use thirds");add(142,Action::LayoutBands,"Use visible bands");add(138,Action::ExperimentCard,"Experiment card");add(166,Action::CoatingObservation,"Coating observation");add(142,Action::ActivityChronicle,"Activity chronicle");add(130,Action::CompareSaves,"Compare saves");add(106,Action::PairedPictures,a.pairedPictures.enabled()?"Pair on":"Pair motifs");
     const int col=(w-60)/3;
     for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),301,col-4,15);
     const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-346-(a.session.afterEtch()?210:137));
@@ -194,14 +196,22 @@ COLORREF matColor(Material m){
         RGB(100,145,154),RGB(46,154,105),RGB(50,122,103),RGB(118,124,152)};
     return colors[static_cast<unsigned>(m)];
 }
-void pixels(HDC dc,RECT r,const Section& s,bool overlay,const processes::FilmPatchView* patches=nullptr,std::size_t selected=0){
+void pixels(HDC dc,RECT r,const Section& s,bool overlay,const processes::FilmPatchView* patches=nullptr,std::size_t selected=0,const processes::PairedPictureView* pairs=nullptr){
     std::vector<std::uint32_t> image(s.cells.size());
     static constexpr COLORREF patchColors[]={RGB(179,130,222),RGB(99,199,212),RGB(233,160,115),RGB(155,208,134),RGB(220,135,175),RGB(144,165,237)};
     const bool show=patches&&patches->width==s.width&&patches->height==s.height&&patches->labels.size()==s.cells.size();
+    static constexpr COLORREF pairColors[]={RGB(78,153,107),RGB(236,178,72),RGB(77,206,218),RGB(189,133,224)};
+    const bool paired=pairs&&pairs->height==s.height&&pairs->right.end<=s.width;
     for(std::size_t i=0;i<s.cells.size();i++){
         auto c=matColor(s.cells[i]);if(overlay&&!s.damage.empty()&&s.damage[i]){const unsigned d=s.damage[i];c=RGB((GetRValue(c)*(255-d)+242*d)/255,(GetGValue(c)*(255-d)+82*d)/255,(GetBValue(c)*(255-d)+51*d)/255);}if(show&&s.cells[i]==Material::Film&&patches->labels[i]){
             const auto id=patches->labels[i];c=(id==selected)?RGB(255,235,112):patchColors[(id-1)%std::size(patchColors)];
-        }image[i]=(GetRValue(c)<<16)|(GetGValue(c)<<8)|GetBValue(c);
+        }
+        // Only the explicitly paired windows replace their material colours.
+        if(paired)if(const auto mapped=PairedPictureInspection::coordinateAt(*pairs,int(i%s.width),int(i/s.width))){
+            const auto cls=static_cast<unsigned>(pairs->pairs[mapped->index].equality);
+            if(cls<std::size(pairColors))c=pairColors[cls];
+        }
+        image[i]=(GetRValue(c)<<16)|(GetGValue(c)<<8)|GetBValue(c);
     }
     BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth=s.width;bi.bmiHeader.biHeight=-s.height;bi.bmiHeader.biPlanes=1;
@@ -373,7 +383,7 @@ void render(HDC dc,const App& a,int w,int h){
     const auto& availableLayouts=cached.layouts;
     for(auto b:l.btn){
         const auto* choice=layoutAction(b.action)?findLayout(availableLayouts,layoutKind(b.action)):nullptr;
-        bool on=(choice&&sameWindows(a.session.regions(),choice->windows))||(b.action==Action::FieldOff&&!a.session.field())||(a.session.field()&&b.action>=Action::FieldDome&&b.action<=Action::FieldSpot&&static_cast<unsigned>(b.action)-static_cast<unsigned>(Action::FieldDome)==static_cast<unsigned>(a.session.field()->spec.family))||(b.action==Action::Run&&a.running)||(modeAction(b.action)&&selectedMode(b.action)==mode)||(b.action==Action::Regions&&a.editRegions)||(b.action==Action::Checkpoint&&a.session.afterEtch())||(b.action==Action::EditMask&&a.editMask)||(b.action==Action::DamageOverlay&&a.damageOverlay&&!lab.reference().damage.empty())||(b.action==Action::FilmPatches&&a.filmPatches.enabled());
+        bool on=(choice&&sameWindows(a.session.regions(),choice->windows))||(b.action==Action::FieldOff&&!a.session.field())||(a.session.field()&&b.action>=Action::FieldDome&&b.action<=Action::FieldSpot&&static_cast<unsigned>(b.action)-static_cast<unsigned>(Action::FieldDome)==static_cast<unsigned>(a.session.field()->spec.family))||(b.action==Action::Run&&a.running)||(modeAction(b.action)&&selectedMode(b.action)==mode)||(b.action==Action::Regions&&a.editRegions)||(b.action==Action::Checkpoint&&a.session.afterEtch())||(b.action==Action::EditMask&&a.editMask)||(b.action==Action::DamageOverlay&&a.damageOverlay&&!lab.reference().damage.empty())||(b.action==Action::FilmPatches&&a.filmPatches.enabled())||(b.action==Action::PairedPictures&&a.pairedPictures.enabled());
         bool disabled=(layoutAction(b.action)&&!choice)||(b.action>=Action::FieldOff&&b.action<=Action::FieldSpot&&(lab.tick()!=0||(b.action!=Action::FieldOff&&!fieldMode(mode))))||(b.action==Action::EditMask&&!a.session.canEditMask())||(b.action==Action::Endpoint&&!polishMode(mode))||(b.action==Action::DamageOverlay&&lab.reference().damage.empty())||((b.action==Action::Detail||b.action==Action::ExportReport)&&!a.session.afterEtch());
         bordered(dc,b.box,on?active:panel);RECT r=b.box;r.left+=8;lineText(dc,r,b.label,disabled?muted:ink);
     }
@@ -396,9 +406,10 @@ void render(HDC dc,const App& a,int w,int h){
     lineText(dc,box(l.original.left+10,l.original.top+5,width(l.original)-20,22),a.editMask?"REFERENCE / edit mask":showEtched?"AFTER ETCH / frozen step "+std::to_string(cp->tick()):"REFERENCE / original occupancy",ink);
     const auto* patches=a.filmPatches.view(a.session);
     const auto* selected=patches?a.filmPatches.selected(*patches):nullptr;
+    const auto* pairs=a.pairedPictures.view(a.session);
     lineText(dc,box(l.current.left+10,l.current.top+5,width(l.current)-20,22),
-        "LIVE / step "+std::to_string(lab.tick())+(patches?" | "+std::to_string(patches->patches.size())+" Film patches"+(patches->pendingSurface?" | pending excluded":""): ""),ink);
-    pixels(dc,l.originalImage,reference,a.damageOverlay);pixels(dc,l.currentImage,lab.section(),a.damageOverlay,patches,selected?selected->id:0);
+        "LIVE / step "+std::to_string(lab.tick())+(patches?" | "+std::to_string(patches->patches.size())+" Film patches"+(patches->pendingSurface?" | pending excluded":""): "")+(pairs?" | paired picture colours":""),ink);
+    pixels(dc,l.originalImage,reference,a.damageOverlay);pixels(dc,l.currentImage,lab.section(),a.damageOverlay,patches,selected?selected->id:0,pairs);
     for(auto r:a.session.regions())for(auto im:{l.originalImage,l.currentImage}){
         const int x=im.left+r.begin*width(im)/reference.width;
         const int xx=im.left+r.end*width(im)/reference.width;
@@ -446,6 +457,7 @@ void render(HDC dc,const App& a,int w,int h){
     if(patches)info=(selected?FilmPatchInspection::describe(*patches,*selected):
         std::string("Film picture patches: ")+std::to_string(patches->patches.size())+" | click live Film to select.")+
         (patches->pendingSurface?" Pending excluded.":" Committed picture only.");
+    if(pairs)info=PairedPictureInspection::summary(*pairs);
     for(int j=0;j<2;j++){
         const auto im=j?l.currentImage:l.originalImage;const auto& sec=j?lab.section():reference;
         if(contains(im,a.mouseX,a.mouseY)){
@@ -453,6 +465,10 @@ void render(HDC dc,const App& a,int w,int h){
             info=std::string(j?"Live":showEtched?"Frozen after etch":"Reference")+" cell ("+std::to_string(xx)+","+std::to_string(yy)+"): "+matName(sec.at(xx,yy));
             if(!sec.damage.empty())info+=" | stored damage "+std::to_string(sec.damageAt(xx,yy));
             if(!j&&a.editMask)info+=" | click to toggle mask at this column";
+            if(j&&pairs){
+                if(auto coord=PairedPictureInspection::coordinateAt(*pairs,xx,yy))info=PairedPictureInspection::detail(*pairs,*coord);
+                else info+=" | outside paired windows";
+            }
             if(j&&patches){
                 const auto cell=FilmPatchInspection::pixelCell(*patches,im.left,im.top,width(im),height(im),a.mouseX,a.mouseY);
                 if(cell){
@@ -480,7 +496,7 @@ void fileAction(HWND wnd,App& a,bool save){
     try{
         const std::filesystem::path p(path);
         if(save){std::ofstream f(p);a.session.save(f);f.close();if(!f)throw std::runtime_error("snapshot write failed");}
-        else{std::ifstream f(p);bool legacy=false;auto next=Session::load(f,legacy);a.session=std::move(next);a.chamberScroll=0;a.cardPlan.clear();a.message=a.session.sequence()?a.session.sequenceText():legacy?"Legacy model opened in reference mode; named tool identity not stored.":"Named-tool session restored.";}
+        else{std::ifstream f(p);bool legacy=false;auto next=Session::load(f,legacy);a.session=std::move(next);a.chamberScroll=0;a.cardPlan.clear();a.pairedPictures.clear();a.message=a.session.sequence()?a.session.sequenceText():legacy?"Legacy model opened in reference mode; named tool identity not stored.":"Named-tool session restored.";}
         if(save)a.message="Session saved, including mode settings, specimen and exact history.";
     }catch(const std::exception& e){a.message=e.what();MessageBoxA(wnd,e.what(),"Snapshot failed",MB_OK|MB_ICONERROR);}
 }
@@ -635,6 +651,60 @@ bool editAuthoring(HWND owner,AuthoringDialog& data){
     return DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,owner,authorProc,
         reinterpret_cast<LPARAM>(&data))==IDOK;
 }
+// Native view-only editor: explicit left/right starts, equal span and orientation.
+// Draft values are not stored in App until the user accepts valid input.
+struct PairDialog {
+    PairPlan plan;
+    int width=0;
+    bool canClear=false;
+    HWND left{},right{},span{},reflected{};
+};
+INT_PTR CALLBACK pairProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
+    auto* d=reinterpret_cast<PairDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
+    if(msg==WM_INITDIALOG){
+        d=reinterpret_cast<PairDialog*>(lp);SetWindowLongPtrW(wnd,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
+        SetWindowTextA(wnd,"Paired virtual picture motifs - view only");
+        auto label=[&](const char* t,int x,int y,int w){authorControl(wnd,"STATIC",t,SS_LEFT,x,y,w,12);};
+        label("Compare two explicit, equal-width column intervals in this toy picture.",10,8,345);
+        label("Left start",10,34,90);label("Right start",115,34,90);label("Columns per side",220,34,130);
+        d->left=authorControl(wnd,"EDIT",std::to_string(d->plan.left.begin).c_str(),ES_AUTOHSCROLL|WS_TABSTOP,10,48,85,17,210);
+        d->right=authorControl(wnd,"EDIT",std::to_string(d->plan.right.begin).c_str(),ES_AUTOHSCROLL|WS_TABSTOP,115,48,85,17,211);
+        d->span=authorControl(wnd,"EDIT",std::to_string(d->plan.left.end-d->plan.left.begin).c_str(),ES_AUTOHSCROLL|WS_TABSTOP,220,48,85,17,212);
+        d->reflected=authorControl(wnd,"BUTTON","Reflect right interval (otherwise Forward)",BS_AUTOCHECKBOX|WS_TABSTOP,10,75,340,18,213);
+        SendMessageW(d->reflected,BM_SETCHECK,d->plan.orientation==processes::PairOrientation::Reflected?BST_CHECKED:BST_UNCHECKED,0);
+        label(("Columns 0.."+std::to_string(d->width-1)+". Intervals must be ordered and disjoint.").c_str(),10,96,345);
+        label("Green both equal; amber original only; cyan live only; violet neither.",10,112,345);
+        label("No alignment, resampling or measurement-window edits.",10,126,345);
+        if(d->canClear)authorControl(wnd,"BUTTON","Turn off",BS_PUSHBUTTON|WS_TABSTOP,10,140,72,19,IDNO);
+        authorControl(wnd,"BUTTON","Inspect pair",BS_DEFPUSHBUTTON|WS_TABSTOP,194,140,91,19,IDOK);
+        authorControl(wnd,"BUTTON","Cancel",BS_PUSHBUTTON|WS_TABSTOP,292,140,63,19,IDCANCEL);
+        if(!d->left||!d->right||!d->span||!d->reflected){EndDialog(wnd,IDCANCEL);return TRUE;}
+        return TRUE;
+    }
+    if(!d)return FALSE;
+    if(msg==WM_CLOSE){EndDialog(wnd,IDCANCEL);return TRUE;}
+    if(msg!=WM_COMMAND)return FALSE;
+    if(LOWORD(wp)==IDCANCEL){EndDialog(wnd,IDCANCEL);return TRUE;}
+    if(LOWORD(wp)==IDNO&&d->canClear){EndDialog(wnd,IDNO);return TRUE;}
+    if(LOWORD(wp)!=IDOK)return FALSE;
+    auto plan=parsePairPlan(authorText(d->left),authorText(d->right),authorText(d->span),d->width,
+        SendMessageW(d->reflected,BM_GETCHECK,0,0)==BST_CHECKED);
+    if(!plan){MessageBoxA(wnd,"Enter whole-number starts and equal positive width; ordered disjoint intervals must fit the picture.","Invalid picture pair",MB_OK|MB_ICONWARNING);return TRUE;}
+    d->plan=*plan;EndDialog(wnd,IDOK);return TRUE;
+}
+void pairedPicturesAction(HWND wnd,App& a){
+    a.running=false;
+    const auto initial=a.pairedPictures.plan()?a.pairedPictures.plan():defaultPairPlan(a.session);
+    if(!initial){a.message="Picture too narrow for separate paired windows.";return;}
+    PairDialog draft{*initial,a.session.lab().reference().width,a.pairedPictures.enabled()};NativeAuthorTemplate t;
+    const auto result=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,pairProc,reinterpret_cast<LPARAM>(&draft));
+    if(result==IDNO){a.pairedPictures.clear();a.message="Paired picture view off.";return;}
+    if(result!=IDOK){a.message="Paired picture selection cancelled.";return;}
+    if(!a.pairedPictures.configure(a.session,draft.plan)){a.message="Pair refused; existing inspection retained.";return;}
+    if(a.filmPatches.enabled())a.filmPatches.toggle();
+    a.editMask=false;a.editRegions=false;
+    a.message="Paired picture colours are visual equality classes, not material colours. Hover either live interval.";
+}
 void galleryAction(HWND wnd,App& a){
     a.running=false;a.session.pauseSequence();
     if(a.session.sequence()||a.session.pendingSurface()){
@@ -647,7 +717,7 @@ void galleryAction(HWND wnd,App& a){
         "Replace virtual trial",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK){a.message="Gallery replacement cancelled.";return;}
     try{
         if(!a.session.authorGallery(draft.drawing,worked)){a.message="Gallery refused; specimen unchanged.";return;}
-        a.cardPlan.clear();a.editMask=false;a.editRegions=false;a.damageOverlay=true;
+        a.cardPlan.clear();a.pairedPictures.clear();a.editMask=false;a.editRegions=false;a.damageOverlay=true;
         a.message="Edited layer gallery loaded, with three measurement windows. Start a virtual sequence or step manually.";
     }catch(const std::exception& e){a.message=e.what();}
 }
@@ -822,7 +892,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
             a->chamberScroll=l.viewport.move(contains(l.chamberUp,x,y)?-80:80);
             InvalidateRect(wnd,nullptr,FALSE);return 0;
         }
-        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
+        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::PairedPictures)pairedPicturesAction(wnd,*a);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
             const auto layouts=processes::referenceLayouts(a->session.lab().reference());
             const auto* chosen=findLayout(layouts,layoutKind(b.action));
             if(!chosen)a->message="Layout unavailable for this reference; windows retained.";

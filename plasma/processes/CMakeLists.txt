@@ -127,3 +127,9 @@ add_executable(siftworks-plasma-paired-picture-check tests/paired_picture_witnes
 target_link_libraries(siftworks-plasma-paired-picture-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-paired-picture COMMAND siftworks-plasma-paired-picture-check)
 set_tests_properties(siftworks-plasma-paired-picture PROPERTIES PASS_REGULAR_EXPRESSION "Virtual paired picture PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Fresh fictional colour-picture stencil authoring; no runtime law or live edit.
+add_executable(siftworks-plasma-fresh-picture-check tests/fresh_picture_stencil_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-picture-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-picture COMMAND siftworks-plasma-fresh-picture-check)
+set_tests_properties(siftworks-plasma-fresh-picture PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture stencil PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
