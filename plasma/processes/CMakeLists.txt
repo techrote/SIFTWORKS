@@ -66,3 +66,10 @@ add_executable(siftworks-plasma-sic-workflow-check tests/sic_workflow_witness.cp
 target_link_libraries(siftworks-plasma-sic-workflow-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-sic-workflow COMMAND siftworks-plasma-sic-workflow-check)
 set_tests_properties(siftworks-plasma-sic-workflow PROPERTIES PASS_REGULAR_EXPRESSION "SiC preparation coating workflow PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Geometry-only editable region layout suggestions for compound checkpoints.
+target_sources(siftworks-plasma-processes PRIVATE workflow_layouts.cpp)
+add_executable(siftworks-plasma-layout-check tests/workflow_layouts_witness.cpp)
+target_link_libraries(siftworks-plasma-layout-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-workflow-layout COMMAND siftworks-plasma-layout-check)
+set_tests_properties(siftworks-plasma-workflow-layout PROPERTIES PASS_REGULAR_EXPRESSION "Reference layout witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
