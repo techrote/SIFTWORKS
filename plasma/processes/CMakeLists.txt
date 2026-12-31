@@ -43,3 +43,10 @@ add_executable(siftworks-plasma-stage-g-check tests/stage_g_witness.cpp)
 target_link_libraries(siftworks-plasma-stage-g-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-stage-g COMMAND siftworks-plasma-stage-g-check)
 set_tests_properties(siftworks-plasma-stage-g PROPERTIES PASS_REGULAR_EXPRESSION "Stage G beam exchange witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Stage H independent unitless chamber field reference.
+target_sources(siftworks-plasma-processes PRIVATE chamber_field.cpp)
+add_executable(siftworks-plasma-stage-h-field-check tests/stage_h_field_witness.cpp)
+target_link_libraries(siftworks-plasma-stage-h-field-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-stage-h-field COMMAND siftworks-plasma-stage-h-field-check)
+set_tests_properties(siftworks-plasma-stage-h-field PROPERTIES PASS_REGULAR_EXPRESSION "Stage H toy field witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
