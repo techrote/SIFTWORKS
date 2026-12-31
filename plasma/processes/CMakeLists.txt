@@ -91,3 +91,9 @@ add_executable(siftworks-plasma-activity-chronicle-check tests/activity_chronicl
 target_link_libraries(siftworks-plasma-activity-chronicle-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-activity-chronicle COMMAND siftworks-plasma-activity-chronicle-check)
 set_tests_properties(siftworks-plasma-activity-chronicle PROPERTIES PASS_REGULAR_EXPRESSION "Virtual activity chronicle PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Independent saved endpoints, actual material agreement and shared virtual windows.
+add_executable(siftworks-plasma-endpoint-compare-check tests/experiment_compare_witness.cpp)
+target_link_libraries(siftworks-plasma-endpoint-compare-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-endpoint-compare COMMAND siftworks-plasma-endpoint-compare-check)
+set_tests_properties(siftworks-plasma-endpoint-compare PROPERTIES PASS_REGULAR_EXPRESSION "Virtual endpoint comparison PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
