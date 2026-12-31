@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/workflow_report.hpp"
+#include "app/region_layout.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -70,7 +71,7 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
 int main(){
     Session s;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -84,6 +85,26 @@ int main(){
                 std::vector<processes::FeatureWindow> windows;int b,e;
                 while(in>>std::ws&&!in.eof()){if(!(in>>b>>e))throw std::runtime_error("expected region begin/end pairs");windows.push_back({b,e});}
                 if(!s.setRegions(std::move(windows)))throw std::runtime_error("use 1..3 ordered nonoverlapping region intervals");
+            }
+            else if(cmd=="layout"){
+                std::string key,extra;if(!(in>>key)||(in>>extra))throw std::runtime_error("layout list|whole|thirds|bands");
+                const auto layouts=processes::referenceLayouts(s.lab().reference());
+                if(key=="list"){
+                    std::cout<<"Regions: "<<regionLayoutStatus(s,layouts)<<'\n';
+                    for(const auto& p:layouts){
+                        std::cout<<(p.kind==WorkflowLayout::Whole?"whole":p.kind==WorkflowLayout::EqualThirds?"thirds":"bands")<<": "<<p.name;
+                        for(auto w:p.windows)std::cout<<" ["<<w.begin<<','<<w.end<<')';
+                        std::cout<<'\n';
+                    }
+                }else{
+                    WorkflowLayout kind;
+                    if(key=="whole")kind=WorkflowLayout::Whole;
+                    else if(key=="thirds")kind=WorkflowLayout::EqualThirds;
+                    else if(key=="bands")kind=WorkflowLayout::TwoVisibleBands;
+                    else throw std::runtime_error("layout list|whole|thirds|bands");
+                    if(!applyRegionLayout(s,kind))throw std::runtime_error("layout unavailable for reference; existing windows retained");
+                    std::cout<<"Measurement windows replaced explicitly; trial unchanged.\n";
+                }
             }
             else if(cmd=="workflow")workflow(s);
             else if(cmd=="report"){

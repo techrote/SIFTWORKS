@@ -96,3 +96,9 @@ add_test(NAME siftworks-plasma-workflow-boundaries COMMAND siftworks-plasma-work
 add_executable(siftworks-plasma-workflow-report-check host/workflow_report_witness.cpp)
 target_link_libraries(siftworks-plasma-workflow-report-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-workflow-report COMMAND siftworks-plasma-workflow-report-check)
+
+
+# Shared app policy for explicit layout selection and read-only diagnostics.
+add_executable(siftworks-plasma-region-ui-check host/region_layout_ui_witness.cpp)
+target_link_libraries(siftworks-plasma-region-ui-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-region-ui COMMAND siftworks-plasma-region-ui-check)
