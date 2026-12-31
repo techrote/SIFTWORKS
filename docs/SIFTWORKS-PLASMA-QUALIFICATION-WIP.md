@@ -249,3 +249,18 @@ python3 plasma/qa/activity_chronicle_cli_qa.py /tmp/sift-activity-console
 ```
 
 Next QA: independently qualify the newly implemented saved-experiment endpoint comparison when surfaced to native entry points, especially actual save/reopen, independent unequal-window and pending/read-only controls. Do not repeat the completed chronology or coating witness absent a relevant code change.
+
+### 2026-12-31 10:34 — independent virtual endpoint partition and isolation QA (Cloud CPU)
+
+Exact draft #1 `3dc3d23af7b8fcb01d25efd18cbe1ba1038bdd30`, tree `9a31c8ebbdd47e0a0ee3c78dbdd65d26fe8a0d7d`, clean isolated remote checkout. New QA-only `plasma/qa/endpoint_partition_cli_qa.py` uses a freshly source-built GCC C++20 native console and independent decoding of the actual saved grid and reported counts, not a comparison API as oracle. This is an educational fictional dimensionless grid, not actual process or hardware qualification. **310 assertions passed twice** with deterministic reported counts. No application, model, process, CI or runtime changes.
+
+- Two branches from one earlier immutable native save have different stored region selections and unequal actual committed histories (5 and 6). All five change categories occur in the two grids: neither 5,248, left-only 39, right-only 255, both agree changed 7 and both diverge 19; total 5,568 cells, six nonzero material transitions. Three explicit gapped windows contain 2,842 cells; actual changes in excluded gaps are not credited. Combining the independent reported gap and selected partitions exactly reconstructs the full report, including sparse matrices. Swapping endpoints transposes every region matrix and swaps the left/right-only buckets. Adjacent windows and identity comparator preserve the diagonal and shared-change semantics.
+- Actual separate active pending state uses a different reference from both compared branch endpoints. Comparison leaves the active file byte-identical; completing the pending toy transaction after observation exactly matches uninterrupted save/reopen completion. A comparison between the pending and completed endpoints independently confirms the committed counts and badges. Actual input files remain byte-identical throughout.
+- Seven refusal arms include an edited reference with identical dimensions, truncated or missing save, reversed, negative or empty region, and too many explicit windows. They emit no comparison report and leave the full active pending save byte-identical. The first independent oracle attempt misread compact one-digit native save rows; correcting the oracle, not application code, resolved it.
+- Ordinary Windows interaction and native hardware performance remain unqualified. Do not repeat paired saved-grid, chronicle or coating controls absent relevant changes. Next independent priority is the existing Windows portable evaluator/interface when safely available, or a genuinely distinct integrated endpoint presentation change. Grid topology process diagnostic at the current head remains independent of this QA.
+
+Reproduce from repository root:
+```sh
+g++ -std=c++20 -O2 -I plasma plasma/app/console.cpp plasma/model/lab.cpp plasma/processes/*.cpp plasma/examples/*.cpp -o /tmp/sift-endpoint-partition-console
+python3 plasma/qa/endpoint_partition_cli_qa.py /tmp/sift-endpoint-partition-console
+```
