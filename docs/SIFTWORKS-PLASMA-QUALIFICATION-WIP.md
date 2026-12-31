@@ -171,3 +171,27 @@ python3 plasma/qa/workflow_cli_qa.py /tmp/sift-plasma-console
 ```
 
 A CMake configure attempt was unavailable (CMake executable absent); direct source-built native console succeeded. No full unrelated fixture rerun, no Windows/GPU/CUA claim. Suggest optional CI registration by engine owner only where Python 3 is already available, passing the built console path; no extra toolchain dependency required for existing app users.
+
+### 2026-12-31 06:34 — independent stage-card provenance QA (Cloud CPU)
+
+Exact draft #1 verified `5c2e3ab2875afc2f67c8ed1548bbd2976b0b730c`. New isolated native witness `plasma/qa/workflow_card_provenance_qa.cpp`, no app/model/process changes. The preceding process workspace has the same four scoped changed files as the published stage-card checkpoint (header blob `5090221dfc25b04d89c936d07b837c9a8d0684be`, app Session blob `253b7bfb0b49e23be25394b872dac2903772211c`, Lab header published blob `ee995786b6e2bf7036c7b15858720710c73f39af` (working checkout CRLF bytes `a14cc2c5786b711d22f18762c82c7ecc8be61c5f`, no source diff), Windows app `5066a85aed24ae2d475625803325a8b3e23cc487`). Actual canonical native simulation executed; all quantities are fictional unitless game-state observations.
+
+**39 checks PASS, including three exact save/reopen round trips.** This witness deliberately distinguishes status from evidence, not an assertion that a calibration or real physical process is valid.
+
+- A virtual Mesa's original preparation ran three actual turns with accepted material removal. The selected card initially correctly reports ReviewExisting; changing to the suggested preparation without a single new turn changes the stage to Bookmark. The selected profile differs from the historical profile, while identical tick/cells/ledger prove no new processing. Bookmark retains actual historical data, not the selected label.
+- After the bookmark, a different allowed coating ran three actual turns. Switching to the card's coating (before any of its own turns) returns ReviewExisting; its profile differs from historical profile and the total ledger/tick remain identical. Thus a card's stage must not be presented as proof that its chosen modes ran. The same observations survive exact serialization.
+- In a matched sealed case with inactive virtual source, one turn creates a history entry but has zero emitted/accepted removal and exactly unchanged cells. Bookmark is still valid: the stage identifies availability of a snapshot, not material-removal success. The checkpoint may proceed to ChooseCoating. Turning the coating source off and stepping leaves stage ObserveCoverage, no emitted film or cell change, again preserved across reopen.
+
+**Engine/UI integration requirement:** display "Current selection / suggested next manual action", keep separate actual history/ledger/checkpoint counts and selected mode. Do not label the card "completed", assert preparation provenance, or silently reinterpret mixed-profile histories. On unknown mixed or interrupted histories use an explicit existing-experiment review message (unless a future typed historical provenance contract truly disambiguates). Keep zero-change controls visible rather than treating a bookmark as successful removal. Existing card API documentation already cautions resumed sessions are not proof they followed a plan; this independent witness verifies why that caution matters. No change to production semantics is proposed here.
+
+Source review of the native layout modal at `windows.cpp:445–456`: cancel changes only the status message and pauses running; it does not invoke `apply` or change measurement windows. Actual ordinary modal interaction/reopen was not run (no foreground requested or taken), so this is a source observation only, not UI qualification.
+
+Reproduce (GCC C++20, no external tooling):
+
+```sh
+g++ -std=c++20 -O2 -I plasma plasma/qa/workflow_card_provenance_qa.cpp plasma/model/lab.cpp plasma/processes/*.cpp plasma/examples/*.cpp -o /tmp/sift-card-qa
+/tmp/sift-card-qa
+```
+
+Next: when the engine binds stage cards in the native UI, ensure selected and historical state stay separate, normal cancel/replace and saved-resume presentation do not misstate actual results. QA owns this witness and journal only. Do not rerun the existing 326-check process witness merely to duplicate it.
+
