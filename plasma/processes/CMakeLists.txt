@@ -30,3 +30,10 @@ add_executable(siftworks-plasma-stage-e-check tests/stage_e_witness.cpp)
 target_link_libraries(siftworks-plasma-stage-e-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-stage-e COMMAND siftworks-plasma-stage-e-check)
 set_tests_properties(siftworks-plasma-stage-e PROPERTIES PASS_REGULAR_EXPRESSION "native qualitative continuous films and staged saturation witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Stage F independent patterned growth reference.
+target_sources(siftworks-plasma-processes PRIVATE nanogrowth.cpp ../examples/nanogrowth_fixture.cpp)
+add_executable(siftworks-plasma-stage-f-check tests/stage_f_witness.cpp)
+target_link_libraries(siftworks-plasma-stage-f-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-stage-f COMMAND siftworks-plasma-stage-f-check)
+set_tests_properties(siftworks-plasma-stage-f PROPERTIES PASS_REGULAR_EXPRESSION "Stage F patterned growth witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
