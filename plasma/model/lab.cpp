@@ -221,6 +221,32 @@ Delta Lab::commitSurface(Revision token,const Section& start,const std::vector<s
     ledger_.emittedFilm+=b;ledger_.acceptedFilm+=d.deposited;ledger_.added[id(Material::Film)]+=d.deposited;
     ledger_.rejected+=d.rejected;++ticks_;return d;
 }
+Delta Lab::commitNano(Revision token,const Section& start,const Section& proposed,
+                      std::uint64_t emitted,unsigned shape){
+    if(token!=revision()||start!=current_)throw std::invalid_argument("stale growth proposal");
+    if((shape!=1&&shape!=2)||!emitted||emitted>filmRemaining()||emitted>4096||ticks_>=maxTicks||
+       controls_.operation!=Operation::Deposit||!proposed.valid()||
+       proposed.width!=current_.width||proposed.height!=current_.height||
+       proposed.specimen!=current_.specimen||proposed.damage!=current_.damage)
+        throw std::invalid_argument("invalid growth transaction");
+    Delta d;d.emitted=emitted;
+    for(std::size_t i=0;i<current_.cells.size();++i){
+        if(proposed.cells[i]==current_.cells[i])continue;
+        if(current_.cells[i]!=Material::Empty||proposed.cells[i]!=Material::Film)
+            throw std::invalid_argument("growth may only occupy empty cells");
+        ++d.deposited;
+    }
+    if(d.deposited>emitted)throw std::invalid_argument("growth stock exceeded");
+    d.rejected=emitted-d.deposited;
+    auto next=proposed;auto newIdentity=std::make_shared<const char>(0);
+    if(history_.size()==history_.capacity())history_.reserve(std::max<std::size_t>(1,history_.size()*2));
+    SourceProfile p;p.packetsPerStep=4096;p.etchYield.fill(0);p.depositYield=100;
+    history_.push_back({{Operation::Deposit,100,0,0},p,d,false,0,0,shape});
+    current_=std::move(next);identity_.value=std::move(newIdentity);
+    ledger_.emittedFilm+=emitted;ledger_.acceptedFilm+=d.deposited;
+    ledger_.added[id(Material::Film)]+=d.deposited;ledger_.rejected+=d.rejected;
+    ++ticks_;return d;
+}
 void Lab::reset(){identity_.value=std::make_shared<const char>(0);current_=reference_;ledger_={};ticks_=0;rng_=initialSeed_;history_.clear();}
 Diagnostics Lab::diagnostics()const{
     Diagnostics d;d.occupancy=current_.count(); d.removed=ledger_.removed;d.added=ledger_.added;
@@ -274,7 +300,8 @@ bool Lab::balanced()const{
 void Lab::save(std::ostream& out)const{
     const bool hasDamage=!reference_.damage.empty()||!current_.damage.empty()||
         std::any_of(history_.begin(),history_.end(),[](const HistoryEntry& e){return std::any_of(e.profile.damageBonus.begin(),e.profile.damageBonus.end(),[](auto v){return v!=0;});});
-    const unsigned version=surfaceCycles()?3:hasDamage?2:1;
+    const bool nanoHistory=std::any_of(history_.begin(),history_.end(),[](const HistoryEntry& e){return e.nanoShape!=0;});
+    const unsigned version=nanoHistory?4:surfaceCycles()?3:hasDamage?2:1;
     out<<"SIFT_PLASMA "<<version<<'\n'<<initialSeed_<<' '<<rng_<<' '<<etchStock_<<' '<<filmStock_<<' '<<ticks_<<'\n';
     writeControls(out,controls_);out<<'\n';writeSection(out,reference_,version);writeSection(out,current_,version);
     out<<ledger_.emittedEtch<<' '<<ledger_.emittedFilm<<' '<<ledger_.acceptedEtch<<' '<<ledger_.acceptedFilm<<' '
@@ -286,13 +313,14 @@ void Lab::save(std::ostream& out)const{
         writeControls(out,e.controls);writeProfile(out,e.profile,version);
         const auto& d=e.delta;out<<d.emitted<<' '<<d.etched<<' '<<d.deposited<<' '<<d.escaped<<' '<<d.blocked<<' '<<d.rejected;
         if(version>=3)out<<' '<<e.surfaceCommit<<' '<<e.emittedA<<' '<<e.activatedA;
+        if(version>=4)out<<' '<<e.nanoShape;
         out<<'\n';
     }
     out<<"END\n";if(!out)throw std::runtime_error("snapshot write failed");
 }
 Lab Lab::load(std::istream& in){
     std::string magic;unsigned version;std::uint64_t seed,rng,etch,film,ticks;
-    require(bool(in>>magic>>version)&&magic=="SIFT_PLASMA"&&(version==1||version==2||version==3),"unknown snapshot");
+    require(bool(in>>magic>>version)&&magic=="SIFT_PLASMA"&&(version==1||version==2||version==3||version==4),"unknown snapshot");
     require(bool(in>>seed>>rng>>etch>>film>>ticks)&&rng&&ticks<=maxTicks,"invalid snapshot header");
     const auto ctl=readControls(in);auto original=readSection(in,version);auto live=readSection(in,version);
     Lab lab(std::move(original),seed,etch,film);lab.current_=std::move(live);lab.controls_=ctl;lab.rng_=rng;lab.ticks_=ticks;
@@ -320,6 +348,11 @@ Lab Lab::load(std::istream& in){
                 d.emitted==d.deposited+d.rejected&&totalA+e.emittedA<=12000):
                 (!e.emittedA&&!e.activatedA),"unbalanced surface history");
             totalA+=e.emittedA;
+        }
+        if(version>=4){
+            require(bool(in>>e.nanoShape)&&e.nanoShape<=2,"invalid growth history");
+            require(!e.nanoShape||(!isEtch&&!e.surfaceCommit&&c.source==100&&d.emitted>0&&
+                p.depositMaterial==Material::Film&&d.emitted==d.deposited+d.rejected),"unbalanced growth history");
         }
         lab.history_.push_back(e);
     }

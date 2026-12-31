@@ -22,10 +22,10 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, Endpoint, DamageOverlay };
-bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::ALD;}
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, Endpoint, DamageOverlay };
+bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::NanoCVD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
-bool sampleAction(Action a){return a>=Action::InP&&a<=Action::Coating;}
+bool sampleAction(Action a){return a>=Action::InP&&a<=Action::NanoUnseeded;}
 struct App {
     Session session;
     bool running=false, editMask=false,damageOverlay=true;
@@ -43,7 +43,7 @@ struct App {
     }
     void apply(Action a){
         if(modeAction(a)){
-            running=false;if(!session.select(selectedMode(a))){message="Finish pending ALD cycle or Save and Reset deep-etch trial.";return;}if(polishMode(session.mode())&&session.lab().reference().count()[static_cast<unsigned>(Material::SiC)]==0)message="Select a SiC sample; this qualitative mode removes SiC only.";else if(deepMode(session.mode()))message="Virtual trial; choose a Si trench sample. Phase changes occur on emitting ticks.";else message="Operation changed; specimen, histories and stocks retained.";return;
+            running=false;if(!session.select(selectedMode(a))){message="Finish pending ALD, reset deep etch or select fresh Nano specimens.";return;}if(polishMode(session.mode())&&session.lab().reference().count()[static_cast<unsigned>(Material::SiC)]==0)message="Select a SiC sample; this qualitative mode removes SiC only.";else if(deepMode(session.mode()))message="Virtual trial; choose a Si trench sample. Phase changes occur on emitting ticks.";else message="Operation changed; specimen, histories and stocks retained.";return;
         }
         if(sampleAction(a)){
             running=false;editMask=false;
@@ -87,11 +87,12 @@ Layout layout(const App& a,int w,int h){
     x=20;y=103;add(117,Action::RefEtch,"Reference etch");add(133,Action::ICP,"Cobra ICP-RIE");
     add(123,Action::RIE,"Capacitive RIE");add(122,Action::PE,"Capacitive PE");add(112,Action::Film,"Reference film");add(116,Action::PolishOrd,"Ordinary SiC");add(128,Action::PolishSel,"Selective PPDE");add(102,Action::Endpoint,"+300 cells");add(96,Action::DamageOverlay,a.damageOverlay?"Damage on":"Damage off");
     x=20;y=138;add(110,Action::Trench,"Si trenches");add(110,Action::SealedTrench,"Si sealed");x+=16;add(128,Action::DRIE,"Cyclic DRIE");add(154,Action::Unprotected,"Unprotected etch");add(122,Action::Smooth,"Straight-ray");add(90,Action::Coating,"Coating");add(74,Action::PECVD,"PECVD");add(77,Action::ICPCVD,"ICPCVD");add(66,Action::ALD,"ALD");
+    x=20;y=173;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");
     const int col=(w-60)/3;
-    for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),196,col-4,15);
-    const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-241-137);
-    l.original=box(20,236,paneW,paneH);l.current=box(32+paneW,236,paneW,paneH);
-    l.chamber=box(44+paneW*2,236,chamberW,paneH);
+    for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),231,col-4,15);
+    const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-276-137);
+    l.original=box(20,271,paneW,paneH);l.current=box(32+paneW,271,paneW,paneH);
+    l.chamber=box(44+paneW*2,271,chamberW,paneH);
     l.originalImage=fit(l.original,a.session.lab().reference());l.currentImage=fit(l.current,a.session.lab().section());
     l.readouts=box(20,l.current.bottom+10,w-40,116);
     return l;
@@ -134,6 +135,20 @@ void legend(HDC dc,RECT card,const Section& s,bool overlay){
 void chamber(HDC dc,RECT card,const Session& s){
     bordered(dc,card,panel);const auto m=s.mode();
     lineText(dc,box(card.left+10,card.top+5,width(card)-20,23),"VIRTUAL CHAMBER",ink);
+    if(m==Mode::NanoCVD){
+        int yy=card.top+39;
+        auto row=[&](std::string msg,COLORREF color=muted){lineText(dc,box(card.left+10,yy,width(card)-20,20),msg,color);yy+=22;};
+        row("Patterned growth proxy",accent);
+        row(s.nanoShape()==processes::NanoShape::Axial?"Axial / narrow":"Fanned / lateral",ink);
+        if(auto g=s.nanoGrowth()){
+            row("Precursor remaining "+std::to_string(g->remaining()));auto d=g->ledger();
+            row("Emitted / grown / unused");row(std::to_string(d.emitted)+" / "+std::to_string(d.deposited)+" / "+std::to_string(d.unused));
+            row("Site: cells / height / width",ink);unsigned i=0;
+            for(auto v:g->metrics())row(std::to_string(++i)+": "+std::to_string(v.occupied)+" / "+std::to_string(v.height)+" / "+std::to_string(v.width));
+            if(g->seeds().empty())row("No seed sites - control");
+        }
+        row("Film = illustrative ZnO");return;
+    }
     if(depositionMode(m)){
         int yy=card.top+40;
         auto row=[&](std::string msg,COLORREF color=muted){lineText(dc,box(card.left+10,yy,width(card)-20,20),msg,color);yy+=24;};
@@ -233,18 +248,26 @@ void render(HDC dc,const App& a,int w,int h){
     }
     const unsigned val[]={c.source,deepMode(mode)?0u:polishMode(mode)?(mode==Mode::PolishSelective?a.session.knobs().bias:0u):c.bias,(polishMode(mode)||deepMode(mode))?0u:c.spread};
     const std::string names[]={named(mode)?std::string(processes::tool(processMode(mode)).driveLabel):"Source (packets)",
-        depositionMode(mode)?"No independent bias":deepMode(mode)?"Phase-specific direction (fixed)":mode==Mode::PolishSelective?"Virtual damage preference":mode==Mode::PolishOrdinary?"No damage preference":mode==Mode::CobraICP?"Independent substrate bias":mode==Mode::CapacitiveRIE?"Coupled bias (derived)":mode==Mode::CapacitivePE?"No independent wafer bias":"Reference bias proxy",
-        depositionMode(mode)?"Mode-specific access (fixed)":deepMode(mode)?"Phase-specific spread (fixed)":polishMode(mode)?"Transport spread fixed (D/N 8/55)":"Angular spreading"};
+        (depositionMode(mode)||mode==Mode::NanoCVD)?"No independent bias":deepMode(mode)?"Phase-specific direction (fixed)":mode==Mode::PolishSelective?"Virtual damage preference":mode==Mode::PolishOrdinary?"No damage preference":mode==Mode::CobraICP?"Independent substrate bias":mode==Mode::CapacitiveRIE?"Coupled bias (derived)":mode==Mode::CapacitivePE?"No independent wafer bias":"Reference bias proxy",
+        mode==Mode::NanoCVD?"Growth shape <50 axial, >=50 fanned":depositionMode(mode)?"Mode-specific access (fixed)":deepMode(mode)?"Phase-specific spread (fixed)":polishMode(mode)?"Transport spread fixed (D/N 8/55)":"Angular spreading"};
     for(int i=0;i<3;i++){
         const auto b=l.bars[i];bool disabled=(i==1&&!biasEditable(mode))||(i==2&&!spreadEditable(mode));
         lineText(dc,box(b.left,b.top-21,width(b),20),names[i]+((deepMode(mode)&&i>0)||(i==2&&polishMode(mode))?std::string{}:"  "+std::to_string(val[i])+"%"),disabled?muted:ink);
         bordered(dc,b,bg);if(val[i])fill(dc,box(b.left+2,b.top+2,(width(b)-4)*static_cast<int>(val[i])/100,height(b)-4),disabled?edge:accent);
     }
-    lineText(dc,box(20,213,w-40,20),a.editMask?"MASK EDIT ACTIVE: click a reference column to toggle mask row 17; new trial only.":deepMode(mode)?"Source is adjustable; Save and Reset before changing deep-etch mode.":"Click/drag active bars; select a chamber or reference film without resetting the same specimen.",muted);
+    lineText(dc,box(20,248,w-40,20),a.editMask?"MASK EDIT ACTIVE: click a reference column to toggle mask row 17; new trial only.":mode==Mode::NanoCVD?"Seeded and unseeded trials; amber marks seed locations; Save to resume.":deepMode(mode)?"Source is adjustable; Save and Reset before changing deep-etch mode.":"Click/drag active bars; select a chamber or reference film without resetting the same specimen.",muted);
     bordered(dc,l.original,panel);bordered(dc,l.current,panel);
     lineText(dc,box(l.original.left+10,l.original.top+5,width(l.original)-20,22),a.editMask?"REFERENCE / edit mask":"REFERENCE / original occupancy",ink);
     lineText(dc,box(l.current.left+10,l.current.top+5,width(l.current)-20,22),"LIVE / step "+std::to_string(lab.tick()),ink);
-    pixels(dc,l.originalImage,lab.reference(),a.damageOverlay);pixels(dc,l.currentImage,lab.section(),a.damageOverlay);legend(dc,l.original,lab.reference(),a.damageOverlay);legend(dc,l.current,lab.section(),a.damageOverlay);chamber(dc,l.chamber,a.session);
+    pixels(dc,l.originalImage,lab.reference(),a.damageOverlay);pixels(dc,l.currentImage,lab.section(),a.damageOverlay);
+    if(auto g=a.session.nanoGrowth()){
+        for(auto seed:g->seeds())for(auto im:{l.originalImage,l.currentImage}){
+            const auto& sec=lab.section();
+            int xx=im.left+(seed.x*width(im))/sec.width, yy=im.top+(seed.y*height(im))/sec.height;
+            int dx=std::max(2,width(im)/sec.width),dy=std::max(2,height(im)/sec.height);
+            fill(dc,box(xx,yy,dx,dy),RGB(250,165,45));
+        }
+    }legend(dc,l.original,lab.reference(),a.damageOverlay);legend(dc,l.current,lab.section(),a.damageOverlay);chamber(dc,l.chamber,a.session);
     auto r=l.readouts;bordered(dc,r,panel);
     auto ld=lab.ledger();auto d=lab.diagnostics();
     lineText(dc,box(r.left+12,r.top+3,width(r)-24,24),
@@ -390,6 +413,19 @@ int witness(){
     ald.apply(Action::Step);
     if(legacy||ald.session.lab().ledger().acceptedFilm!=130||!ald.session.lab().balanced()||!capture(ald,"plasma-ald-cycle.bmp"))return 20;
     report<<"Native Stage E: PECVD/ICPCVD 928/737 film at equal 1920 input; ALD staged A and B, exact reload at purge B, 130 committed film.\n";
+    App nano,fan,blank;
+    nano.apply(Action::NanoSeeded);fan.apply(Action::NanoSeeded);blank.apply(Action::NanoUnseeded);
+    for(auto* app:{&nano,&fan,&blank})app->knob(0,100);fan.knob(2,100);
+    if(!capture(nano,"plasma-nano-start.bmp"))return 21;
+    for(int i=0;i<6;i++){nano.apply(Action::Step);fan.apply(Action::Step);blank.apply(Action::Step);}
+    auto* g=nano.session.nanoGrowth();auto* f=fan.session.nanoGrowth();
+    if(!g||!f||g->ledger().deposited!=96||f->ledger().deposited!=96||
+        blank.session.lab().ledger().acceptedFilm||g->metrics()[0].height!=24||f->metrics()[0].width!=3||
+        !capture(nano,"plasma-nano-axial.bmp")||!capture(fan,"plasma-nano-fanned.bmp")||!capture(blank,"plasma-nano-unseeded.bmp"))return 22;
+    std::ostringstream growthSave;nano.session.save(growthSave);std::istringstream growthIn(growthSave.str());
+    nano.session=Session::load(growthIn,legacy);if(legacy)return 23;
+    if(!nano.session.lab().balanced()||!nano.session.nanoGrowth()||nano.session.nanoGrowth()->ledger().deposited!=96)return 23;
+    report<<"Native Stage F: seeded axial/fanned 96 actual Film each, no growth in unseeded control, exact saved active geometry.\n";
     return 0;
 }
 

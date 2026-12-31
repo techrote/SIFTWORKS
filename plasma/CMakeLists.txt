@@ -61,3 +61,7 @@ add_executable(siftworks-plasma-surface-nano-qa qa/surface_nano_competition.cpp)
 target_link_libraries(siftworks-plasma-surface-nano-qa PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-surface-nano-competition COMMAND siftworks-plasma-surface-nano-qa)
 
+
+add_executable(siftworks-plasma-nano-session-check host/nano_session_witness.cpp)
+target_link_libraries(siftworks-plasma-nano-session-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-nano-session COMMAND siftworks-plasma-nano-session-check)

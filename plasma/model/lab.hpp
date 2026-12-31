@@ -61,6 +61,7 @@ struct HistoryEntry {
     Delta delta;
     bool surfaceCommit=false;
     std::uint64_t emittedA=0, activatedA=0;
+    unsigned nanoShape=0; // 0 ordinary, 1 axial, 2 fanned
 };
 struct Diagnostics {
     Counts occupancy{}, removed{}, added{};
@@ -70,7 +71,7 @@ struct Diagnostics {
     unsigned surfaceRange=0; // current non-mask top range (cells; not calibrated roughness)
     std::array<std::uint64_t,4> damageDepthBins{}; // relative to original local non-mask material top: 0, 1-2, 3-5, 6+
 };
-namespace app { class SurfaceTransaction; }
+namespace app { class SurfaceTransaction; class Session; }
 class Lab {
 public:
     explicit Lab(Section reference = inpRidge(), std::uint64_t seed = 20261230,
@@ -97,6 +98,8 @@ public:
     static Lab load(std::istream& in); // rejects malformed/unbalanced snapshots; no partial mutation
 private:
     friend class app::SurfaceTransaction;
+    friend class app::Session;
+    Delta commitNano(Revision, const Section&, const Section&, std::uint64_t emitted, unsigned shape);
     // Runtime-only identity: reset, mutation and independent copy cannot reuse a proposal.
     struct Identity {
         Revision value=std::make_shared<const char>(0);
