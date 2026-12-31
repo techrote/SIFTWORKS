@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include "../model/lab.hpp"
+#include <span>
+
+namespace sift::plasma::processes {
+// A fixed, nonoverlapping interval of specimen columns; use [0,width) for
+// whole-section measurements. Coordinates and face counts are grid units only.
+struct FeatureWindow { int begin=0,end=0; };
+// Counts of distinct face incidences, not film cells or physical thickness.
+struct FaceCoverage {
+    std::uint64_t exposed=0, coated=0;
+    bool operator==(const FaceCoverage&) const=default;
+};
+enum class FaceDirection : unsigned { Up, Side, Down, Count };
+using MaterialInterfaces=std::array<FaceCoverage,static_cast<unsigned>(FaceDirection::Count)>;
+struct WorkflowReadout {
+    FeatureWindow window;
+    Counts removed{}, present{};
+    std::uint64_t newFilm=0, unreachableFilm=0;
+    unsigned columnsWithSubstrate=0, deepestRemovedCell=0;
+    // Face counted by its retained substrate column/material; the adjacent
+    // Film cell can belong to a neighbouring region.
+    std::array<MaterialInterfaces,material_count> interfaces{};
+};
+// Capture real before-etch, after-etch, after-coat checkpoints of one specimen.
+// Reject incompatible or non-monotone stages. The denominator is a retained
+// non-Mask/non-Film solid face touching top-connected Empty in the etched
+// checkpoint. Film contact must be orthogonal at that exact face coordinate.
+std::vector<WorkflowReadout> measureWorkflow(const Section& before,
+    const Section& etched,const Section& coated,std::span<const FeatureWindow> windows);
+} // namespace sift::plasma::processes

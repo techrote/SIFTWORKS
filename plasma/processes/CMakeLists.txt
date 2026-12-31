@@ -50,3 +50,10 @@ add_executable(siftworks-plasma-stage-h-field-check tests/stage_h_field_witness.
 target_link_libraries(siftworks-plasma-stage-h-field-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-stage-h-field COMMAND siftworks-plasma-stage-h-field-check)
 set_tests_properties(siftworks-plasma-stage-h-field PROPERTIES PASS_REGULAR_EXPRESSION "Stage H toy field witness PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Stage H/I fixed-checkpoint feature and interface readout.
+target_sources(siftworks-plasma-processes PRIVATE workflow_readout.cpp)
+add_executable(siftworks-plasma-workflow-check tests/workflow_readout_witness.cpp)
+target_link_libraries(siftworks-plasma-workflow-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-workflow COMMAND siftworks-plasma-workflow-check)
+set_tests_properties(siftworks-plasma-workflow PROPERTIES PASS_REGULAR_EXPRESSION "Stage H/I workflow readout PASS" FAIL_REGULAR_EXPRESSION "FAIL:")

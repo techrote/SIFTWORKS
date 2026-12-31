@@ -188,3 +188,49 @@ Exact base: `0f8703ebbbb08a9ab306129d657e80b3cc054234`. The 44 existing plasma b
 Reproduce from standalone plasma build: `cmake -S plasma -B build-stage-g`, then `cmake --build build-stage-g --config Release --target siftworks-plasma-stage-g-check`, then `ctest --test-dir build-stage-g -C Release -R stage-g --output-on-failure`.
 
 Engine handoff: wire separate canonical Beam Removal and Target Transfer into the existing lab using actual section mutation, source and separate persisted donor stock/cursor, mode-specific result ledger (issued, removed, blocked, wall, escaped, donor released, target disabled/empty, deposited). Do not reuse generic ALD A/B stock or falsely count the source beam as directly depositing sample film. Validate session/geometry identity before atomic commits, finite expanded ledgers, reset/reopen and actual operator controls for source, donor and illustrative sample-facing/tilt. Show side-by-side actual geometry and controls/negative rather than pretend these are calibrated chamber or material laws. No engine/UI/serialization changes in this process lane checkpoint.
+
+## 31 December 2026 03:04 UTC — Stage H/I actual compound feature checkpoint readout
+
+Exact base `8d249c6ecec418ec3b59addd9643e9be0154cca4` (canonical spatial field integrated). This slice stays entirely in process-owned sources, tests, local CMake registration, and this WIP. No app/session/model/QA/canonical epic changes; no new process mode. Educational dimensionless model only: no actual settings, dimensions, chemistry, hardware, process recipe, predicted fabrication yield or calibration.
+
+### Reusable diagnostic contract for the engine lane
+
+`processes::measureWorkflow(before, etched, coated, windows)` consumes three immutable, actual `Section` snapshots from the **same** specimen, with etch-only changes followed by Film-only additions. The entire sample must retain dimensions, specimen identity, ideal mask and existing occupied cell identity through coating, and unchanged surviving severity. It rejects overlapping/invalid windows, omitted window lists, impossible etch-to-coat sequences, altered masks and surviving severity changes across the whole section, not only the selected interval. No mutation, random draw, fabricated density, or new transport engine.
+
+- Fixed non-overlapping column windows assign material removal and final occupancy by actual cell coordinate; separate counts by every existing Material identity. Deepest removed substrate cell is the integer distance below that column's original first substrate cell, inclusive; not measured physical depth. A window can cover the whole specimen. Unselected columns are simply not reported.
+- Flood fill 4-connected Empty from the top row of the **etched** checkpoint. Denominator counts each retained non-Mask/non-Film solid face bordering that accessible Empty, separately by substrate identity and face direction (upward, both sides, downward). Outer-boundary faces beyond the modeled section are excluded.
+- Numerator counts that same exact face only if its immediately adjacent cell in the coated state is now Film. A corner can contribute multiple distinct face incidences; a coating cell may contact faces in another column window, so face ownership is by solid coordinate, while new Film counts use Film coordinates. Closed-pocket Film is explicitly flagged as unreachable, not credited as interface coverage. Diagonal proximity, an unrelated upper film cloud, pre-existing film, and true orthogonal contact are distinct.
+- These are counts of local grid face incidence and actual retained/removed cells, not chemical interface quality, atomic coverage, thickness, roughness, morphology calibration or electrical/optical performance. Do not label either denominator or numerator as a physical percentage when denominator is zero. Retain both integer counts and state the discrete limitation.
+
+### Actual matched compound workflows
+
+The native witness invokes the current shared named etch law through canonical Lab with projected Stage H chamber field, then copies by **actual Lab snapshot save/reopen** into two coating arms. Neither branch resets the wafer. For each seed, GaN/AlGaN and InP use their existing masked reference fixtures and the same frozen etch checkpoint for the two subsequent arms. One branch applies the current canonical `app::SurfaceTransaction` saturated cycle; the other uses the existing continuous parallel-plate virtual law with one abstract packet per diagnostic step to stop at the same exact accepted Film cell count. The coating arms match **accepted occupied Film volume**, not emissions, physical rate, time, chemistry or energy. No real procedure is implied. The model's cyclic geometric access planner (which can produce an entirely saturated one-cell shell) and continuous ray model are different toy algorithms, so the large face contrast is a useful numerical demonstration, not external predicted technology performance.
+
+The two fixed windows [0,42) and [42,96) partition the whole sample; they include the two mesa openings and, in InP, portions of multiple openings. They are feature neighbourhoods rather than strict individually segmented features. Counts below sum the two windows; side coverage is cyclic/continuous/denominator at equal accepted Film volume.
+
+| Specimen / seed | Accepted Film both | Side-facing covered cyclic / continuous / exposed | Upward covered cyclic / continuous / exposed |
+|---|---:|---:|---:|
+| GaN/AlGaN 20261230 | 199 | 142 / 50 / 142 | 52 / 31 / 52 |
+| GaN/AlGaN 42 | 211 | 160 / 50 / 160 | 56 / 37 / 56 |
+| GaN/AlGaN 314 | 183 | 124 / 39 / 124 | 49 / 29 / 49 |
+| InP 20261230 | 235 | 164 / 62 / 164 | 51 / 36 / 51 |
+| InP 42 | 228 | 156 / 57 / 156 | 53 / 33 / 53 |
+| InP 314 | 238 | 166 / 51 / 166 | 57 / 28 / 57 |
+
+For GaN seed 20261230, actual first/second window removal is 314/144; AlGaN removal 87/114, GaN removal 227/30; deepest originally occupied removed sample positions 34/11 grid cells. New Film allocation at equal accepted 199 is 111/88 cyclic versus 98/101 continuous; actual side-contact incidence 82/60 cyclic and 21/29 continuous, using denominators 82/60. This proves the readout can distinguish volume from contact and different layer identities while retaining exact previous etch history. InP at the same seed has original substrate removal 269/353. All actual film cells belong to top-accessible etched locations in these six paired trials. Both coating branches retain previous removal ledger exactly; their material occupancy, new film and removed inventories reconcile over the two windows. Source-off produces zero additional coating and zero covered faces, and save/reopen of each complete actual Lab matches byte-for-byte. The hand-authored 5x5 independent negative intentionally inserts closed-pocket film and tests it is reported but not credited, tests strict mask, severity and material repaint rejection, and validates cross-window actual orthogonal contact.
+
+### Native qualification and next integration
+
+Cloud Linux GCC 14.2 native CPU Release C++20 `-O2 -Wall -Wextra -Werror`: **2,954 explicit checks passed**. Direct executable built from canonical model, named etch, chamber field, deposition, existing mesa fixtures, and new diagnostic/witness sources. No CMake executable installed on this cloud host; the test is registered in the process-owned CMakeLists, but the new CMake target itself was not executed here. No Windows/GPU/foreground evidence. Existing engine source stayed untouched; no binary/fixture output committed. Reproduction on a CMake-equipped host:
+```sh
+cmake -S plasma -B build-plasma
+cmake --build build-plasma --config Release --target siftworks-plasma-workflow-check
+ctest --test-dir build-plasma -C Release -R '^siftworks-plasma-workflow$' --output-on-failure
+```
+Direct cloud reproduction:
+```sh
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -Iplasma plasma/model/lab.cpp plasma/processes/workflow_readout.cpp plasma/processes/etch_modes.cpp plasma/processes/deposition.cpp plasma/processes/chamber_field.cpp plasma/examples/mesa_fixture.cpp plasma/processes/tests/workflow_readout_witness.cpp -o workflow-witness
+./workflow-witness
+```
+
+Engine handoff: use this pure diagnostic for Stage H/I comparison UI. Freeze genuine Lab checkpoint(s) when a user bookmarks after etch; persist the matching checkpoint and immutable partition with versioned workflow history, avoid comparing against a reinitialised sample or guessing where it was. Report separate whole-section versus selected feature and layer counts; show upward/side/downward percentages with the exact denominators and explicit unavailable when zero, alongside accepted/emitted inventory. For other process changes (beam, repeated cyclic re-etch, non-monotonic deposition/removal), do not bypass the readout's monotonic contract: capture new stage boundaries and use dedicated actual comparisons. Canonical Session currently disallows ALD with a field enabled (field supported only by seven ray modes), so this witness deliberately demonstrates actual separate Lab checkpoint continuation and canonical transaction, **not** an interactively selectable integrated field→ALD workflow. Preserve that restriction until explicit safe switching/persistence is implemented and tested. Show editable or default InP/GaN regions through native UI; next independent process priority could provide third compound workflow-specific readout, e.g. existing damage-aware SiC matched endpoint, but avoid duplicating the already qualified PPDE controls. GaAs/AlGaAs and beam interprocess sample compatibility require explicit model-owned identity/transaction contracts; no false reuse of existing InP or fictional composition.
