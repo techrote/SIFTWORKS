@@ -141,3 +141,8 @@ add_test(NAME siftworks-plasma-readout-cache COMMAND siftworks-plasma-readout-ca
 add_executable(siftworks-plasma-chamber-viewport-check host/chamber_viewport_witness.cpp)
 target_link_libraries(siftworks-plasma-chamber-viewport-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-chamber-viewport COMMAND siftworks-plasma-chamber-viewport-check)
+
+# Engine-owned read-only picture overlay and revision-scoped selection witness.
+add_executable(siftworks-plasma-film-inspection-check host/film_patch_inspection_witness.cpp)
+target_link_libraries(siftworks-plasma-film-inspection-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-film-inspection COMMAND siftworks-plasma-film-inspection-check)

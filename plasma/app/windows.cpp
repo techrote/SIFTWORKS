@@ -12,6 +12,7 @@
 #include "app/chamber_viewport.hpp"
 #include "app/region_layout.hpp"
 #include "app/readout_cache.hpp"
+#include "app/film_patch_inspection.hpp"
 #include "app/experiment_card.hpp"
 #include "app/coating_observation.hpp"
 #include "app/activity_chronicle_view.hpp"
@@ -21,6 +22,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -31,7 +33,7 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches };
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool layoutAction(Action a){return a>=Action::LayoutWhole&&a<=Action::LayoutBands;}
@@ -40,6 +42,7 @@ bool sampleAction(Action a){return a>=Action::InP&&a<=Action::BeamSample;}
 struct App {
     Session session;
     mutable ReadoutCache readouts;
+    mutable FilmPatchInspection filmPatches;
     CardPlan cardPlan;
     bool running=false, editMask=false,damageOverlay=true,editRegions=false,compareEtched=true;
     int dragging=-1, mouseX=-1,mouseY=-1,chamberScroll=0;
@@ -122,6 +125,7 @@ struct App {
         case Action::EditMask:running=false;editRegions=false;
             editMask=session.canEditMask()&&!editMask;message=editMask?"Mask edit: click a reference column to toggle its row-17 mask.":"Mask edit off (only fresh layered specimens).";break;
         case Action::DamageOverlay:damageOverlay=!damageOverlay;break;
+        case Action::FilmPatches:filmPatches.toggle();message=filmPatches.enabled()?"Film picture patches: click committed live Film to inspect; original-coordinate counts, pending excluded.":"Film picture patch view off.";break;
         case Action::Endpoint:running=false;editMask=false;
             try{auto e=session.runPolishEndpoint();message=std::string(e.reached?"Endpoint reached: ":"Endpoint not reached: ")+std::to_string(e.accepted)+" / "+std::to_string(e.target)+" cells; emitted "+std::to_string(e.emitted)+".";}catch(const std::exception& e){message=e.what();}break;
         default:break;
@@ -154,7 +158,7 @@ Layout layout(const App& a,int w,int h){
     x=20;y=132;add(110,Action::Trench,"Si trenches");add(110,Action::SealedTrench,"Si sealed");x+=16;add(128,Action::DRIE,"Cyclic DRIE");add(154,Action::Unprotected,"Unprotected etch");add(122,Action::Smooth,"Straight-ray");add(90,Action::Coating,"Coating");add(74,Action::PECVD,"PECVD");add(77,Action::ICPCVD,"ICPCVD");add(66,Action::ALD,"ALD");
     x=20;y=164;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");add(125,Action::BeamSample,"Beam terrace");add(95,Action::IBE,"IBE removal");add(95,Action::IBD,"IBD transfer");add(142,Action::Sequence,"Virtual sequence");add(106,Action::Gallery,"Layer gallery");
     x=20;y=196;add(72,Action::FieldOff,"Field off");add(60,Action::FieldDome,"Dome");add(60,Action::FieldPlate,"Plate");add(60,Action::FieldCloud,"Cloud");add(55,Action::FieldSpot,"Spot");add(118,Action::Checkpoint,"Freeze after etch");add(98,Action::Regions,"Edit regions");add(102,Action::Compare,a.compareEtched?"Show original":"Show etched");
-    add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");
+    add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");add(112,Action::FilmPatches,a.filmPatches.enabled()?"Patches on":"Film patches");
     x=20;y=228;add(124,Action::LayoutWhole,"Use whole");add(126,Action::LayoutThirds,"Use thirds");add(142,Action::LayoutBands,"Use visible bands");add(138,Action::ExperimentCard,"Experiment card");add(166,Action::CoatingObservation,"Coating observation");add(142,Action::ActivityChronicle,"Activity chronicle");add(130,Action::CompareSaves,"Compare saves");
     const int col=(w-60)/3;
     for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),301,col-4,15);
@@ -190,10 +194,14 @@ COLORREF matColor(Material m){
         RGB(100,145,154),RGB(46,154,105),RGB(50,122,103),RGB(118,124,152)};
     return colors[static_cast<unsigned>(m)];
 }
-void pixels(HDC dc,RECT r,const Section& s,bool overlay){
+void pixels(HDC dc,RECT r,const Section& s,bool overlay,const processes::FilmPatchView* patches=nullptr,std::size_t selected=0){
     std::vector<std::uint32_t> image(s.cells.size());
+    static constexpr COLORREF patchColors[]={RGB(179,130,222),RGB(99,199,212),RGB(233,160,115),RGB(155,208,134),RGB(220,135,175),RGB(144,165,237)};
+    const bool show=patches&&patches->width==s.width&&patches->height==s.height&&patches->labels.size()==s.cells.size();
     for(std::size_t i=0;i<s.cells.size();i++){
-        auto c=matColor(s.cells[i]);if(overlay&&!s.damage.empty()&&s.damage[i]){const unsigned d=s.damage[i];c=RGB((GetRValue(c)*(255-d)+242*d)/255,(GetGValue(c)*(255-d)+82*d)/255,(GetBValue(c)*(255-d)+51*d)/255);}image[i]=(GetRValue(c)<<16)|(GetGValue(c)<<8)|GetBValue(c);
+        auto c=matColor(s.cells[i]);if(overlay&&!s.damage.empty()&&s.damage[i]){const unsigned d=s.damage[i];c=RGB((GetRValue(c)*(255-d)+242*d)/255,(GetGValue(c)*(255-d)+82*d)/255,(GetBValue(c)*(255-d)+51*d)/255);}if(show&&s.cells[i]==Material::Film&&patches->labels[i]){
+            const auto id=patches->labels[i];c=(id==selected)?RGB(255,235,112):patchColors[(id-1)%std::size(patchColors)];
+        }image[i]=(GetRValue(c)<<16)|(GetGValue(c)<<8)|GetBValue(c);
     }
     BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth=s.width;bi.bmiHeader.biHeight=-s.height;bi.bmiHeader.biPlanes=1;
@@ -365,7 +373,7 @@ void render(HDC dc,const App& a,int w,int h){
     const auto& availableLayouts=cached.layouts;
     for(auto b:l.btn){
         const auto* choice=layoutAction(b.action)?findLayout(availableLayouts,layoutKind(b.action)):nullptr;
-        bool on=(choice&&sameWindows(a.session.regions(),choice->windows))||(b.action==Action::FieldOff&&!a.session.field())||(a.session.field()&&b.action>=Action::FieldDome&&b.action<=Action::FieldSpot&&static_cast<unsigned>(b.action)-static_cast<unsigned>(Action::FieldDome)==static_cast<unsigned>(a.session.field()->spec.family))||(b.action==Action::Run&&a.running)||(modeAction(b.action)&&selectedMode(b.action)==mode)||(b.action==Action::Regions&&a.editRegions)||(b.action==Action::Checkpoint&&a.session.afterEtch())||(b.action==Action::EditMask&&a.editMask)||(b.action==Action::DamageOverlay&&a.damageOverlay&&!lab.reference().damage.empty());
+        bool on=(choice&&sameWindows(a.session.regions(),choice->windows))||(b.action==Action::FieldOff&&!a.session.field())||(a.session.field()&&b.action>=Action::FieldDome&&b.action<=Action::FieldSpot&&static_cast<unsigned>(b.action)-static_cast<unsigned>(Action::FieldDome)==static_cast<unsigned>(a.session.field()->spec.family))||(b.action==Action::Run&&a.running)||(modeAction(b.action)&&selectedMode(b.action)==mode)||(b.action==Action::Regions&&a.editRegions)||(b.action==Action::Checkpoint&&a.session.afterEtch())||(b.action==Action::EditMask&&a.editMask)||(b.action==Action::DamageOverlay&&a.damageOverlay&&!lab.reference().damage.empty())||(b.action==Action::FilmPatches&&a.filmPatches.enabled());
         bool disabled=(layoutAction(b.action)&&!choice)||(b.action>=Action::FieldOff&&b.action<=Action::FieldSpot&&(lab.tick()!=0||(b.action!=Action::FieldOff&&!fieldMode(mode))))||(b.action==Action::EditMask&&!a.session.canEditMask())||(b.action==Action::Endpoint&&!polishMode(mode))||(b.action==Action::DamageOverlay&&lab.reference().damage.empty())||((b.action==Action::Detail||b.action==Action::ExportReport)&&!a.session.afterEtch());
         bordered(dc,b.box,on?active:panel);RECT r=b.box;r.left+=8;lineText(dc,r,b.label,disabled?muted:ink);
     }
@@ -386,8 +394,11 @@ void render(HDC dc,const App& a,int w,int h){
     const bool showEtched=cp&&a.compareEtched;
     const auto& reference=showEtched?cp->section():lab.reference();
     lineText(dc,box(l.original.left+10,l.original.top+5,width(l.original)-20,22),a.editMask?"REFERENCE / edit mask":showEtched?"AFTER ETCH / frozen step "+std::to_string(cp->tick()):"REFERENCE / original occupancy",ink);
-    lineText(dc,box(l.current.left+10,l.current.top+5,width(l.current)-20,22),"LIVE / step "+std::to_string(lab.tick()),ink);
-    pixels(dc,l.originalImage,reference,a.damageOverlay);pixels(dc,l.currentImage,lab.section(),a.damageOverlay);
+    const auto* patches=a.filmPatches.view(a.session);
+    const auto* selected=patches?a.filmPatches.selected(*patches):nullptr;
+    lineText(dc,box(l.current.left+10,l.current.top+5,width(l.current)-20,22),
+        "LIVE / step "+std::to_string(lab.tick())+(patches?" | "+std::to_string(patches->patches.size())+" Film patches"+(patches->pendingSurface?" | pending excluded":""): ""),ink);
+    pixels(dc,l.originalImage,reference,a.damageOverlay);pixels(dc,l.currentImage,lab.section(),a.damageOverlay,patches,selected?selected->id:0);
     for(auto r:a.session.regions())for(auto im:{l.originalImage,l.currentImage}){
         const int x=im.left+r.begin*width(im)/reference.width;
         const int xx=im.left+r.end*width(im)/reference.width;
@@ -432,6 +443,9 @@ void render(HDC dc,const App& a,int w,int h){
       "Actual top recess/growth "+std::to_string(d.maxNetRecess)+"/"+std::to_string(d.maxNetGrowth)+" | outer/substrate range "+std::to_string(d.surfaceRange)+"/"+std::to_string(d.substrateRange)+" | AlGaN/GaN "+
       std::to_string(d.occupancy[static_cast<unsigned>(Material::AlGaN)])+"/"+std::to_string(d.occupancy[static_cast<unsigned>(Material::GaN)]),muted);
     std::string info=a.message;
+    if(patches)info=(selected?FilmPatchInspection::describe(*patches,*selected):
+        std::string("Film picture patches: ")+std::to_string(patches->patches.size())+" | click live Film to select.")+
+        (patches->pendingSurface?" Pending excluded.":" Committed picture only.");
     for(int j=0;j<2;j++){
         const auto im=j?l.currentImage:l.originalImage;const auto& sec=j?lab.section():reference;
         if(contains(im,a.mouseX,a.mouseY)){
@@ -439,6 +453,14 @@ void render(HDC dc,const App& a,int w,int h){
             info=std::string(j?"Live":showEtched?"Frozen after etch":"Reference")+" cell ("+std::to_string(xx)+","+std::to_string(yy)+"): "+matName(sec.at(xx,yy));
             if(!sec.damage.empty())info+=" | stored damage "+std::to_string(sec.damageAt(xx,yy));
             if(!j&&a.editMask)info+=" | click to toggle mask at this column";
+            if(j&&patches){
+                const auto cell=FilmPatchInspection::pixelCell(*patches,im.left,im.top,width(im),height(im),a.mouseX,a.mouseY);
+                if(cell){
+                    if(const auto* patch=FilmPatchInspection::patchAt(*patches,*cell))
+                        info=FilmPatchInspection::describe(*patches,*patch)+(patches->pendingSurface?" Pending excluded.":" Committed picture.");
+                    else if(patches->pendingSurface)info+=" | Pending excluded.";
+                }
+            }
         }
     }
     lineText(dc,box(r.left+12,r.top+76,width(r)-24,22),info,accent);
@@ -783,6 +805,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
     case WM_KEYDOWN:
         if(p&(1LL<<30))return 0;
         if(w==VK_SPACE)a->apply(Action::Run);else if(w=='N')a->apply(Action::Step);else if(w=='R')a->apply(Action::Reset);
+        else if(w=='P')a->apply(Action::FilmPatches);
         else if(w==VK_ESCAPE){a->running=false;if(a->session.sequence())a->session.pauseSequence();a->message="Paused.";}else return DefWindowProcW(wnd,msg,w,p);
         InvalidateRect(wnd,nullptr,FALSE);return 0;
     case WM_MOUSEWHEEL:{
@@ -825,6 +848,9 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
             }
         }
         if(a->editRegions&&contains(l.originalImage,x,y)){int col=(x-l.originalImage.left)*a->session.lab().reference().width/width(l.originalImage);a->message=a->session.shiftRegionBoundary(col)?"Region split updated.":"Region split must leave neighbouring intervals nonempty.";}
+        if(a->filmPatches.enabled()&&contains(l.currentImage,x,y)){
+            a->filmPatches.selectPixel(a->session,l.currentImage.left,l.currentImage.top,width(l.currentImage),height(l.currentImage),x,y);
+        }
         if(a->editMask&&contains(l.originalImage,x,y)){int col=(x-l.originalImage.left)*a->session.lab().reference().width/width(l.originalImage);if(a->session.editMaskColumn(col))a->message="Mask column toggled; new reference and live specimen agree.";}
         for(int i=0;i<3;i++)if((i!=1||biasEditable(a->session.mode()))&&(i!=2||spreadEditable(a->session.mode()))&&contains(l.bars[i],x,y)){a->dragging=i;SetCapture(wnd);updateBar(wnd,*a,x);break;}
         InvalidateRect(wnd,nullptr,FALSE);return 0;}
