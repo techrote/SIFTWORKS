@@ -115,3 +115,9 @@ add_executable(siftworks-plasma-gallery-cards-check tests/layer_gallery_cards_wi
 target_link_libraries(siftworks-plasma-gallery-cards-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-gallery-cards COMMAND siftworks-plasma-gallery-cards-check)
 set_tests_properties(siftworks-plasma-gallery-cards PROPERTIES PASS_REGULAR_EXPRESSION "Virtual authored gallery observation PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Read-only virtual picture segmentation; IDs are snapshot-local, not material history.
+add_executable(siftworks-plasma-film-patch-check tests/film_patch_witness.cpp)
+target_link_libraries(siftworks-plasma-film-patch-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-film-patch COMMAND siftworks-plasma-film-patch-check)
+set_tests_properties(siftworks-plasma-film-patch PROPERTIES PASS_REGULAR_EXPRESSION "Virtual film patch picture PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
