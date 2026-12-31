@@ -233,3 +233,19 @@ g++ -std=c++20 -O2 -I plasma plasma/app/console.cpp plasma/model/lab.cpp plasma/
 python3 plasma/qa/coating_observation_cli_qa.py /tmp/sift-coating-console
 ```
 Next QA: independently qualify canonical activity chronology when bound into console/app (new process-only chronicle at `045ef09`); verify actual committed versus pending classification and preservation through save/reopen. Do not repeat these eight coating controls absent a change.
+### 2026-12-31 09:34 — independent virtual activity chronicle CLI QA (Cloud CPU)
+
+Exact draft #1 `45796fe162d0b0fc27f37edaf859cfc3ea2c786a`, tree `8acecaca8b39b6e0b12ccb3cba50e0645d07fd0c`, freshly isolated remote checkout. New QA-only `plasma/qa/activity_chronicle_cli_qa.py`. Installed GCC C++20 native console compiled from matching source; no app/model/process/CI changes. All trials are fictional dimensionless educational game-state observations. **241 assertions PASS**, independently decoding saved histories and reconciling totals with the native save ledger rather than calling the chronology or view API.
+
+- Bookmark case retains four committed indices in the frozen prefix and seven total entries. The zero-emission evidence family is contiguous across the capture boundary but must be represented as two distinct spans, [2,4) captured and [4,5) following capture. The five total spans paginate as three plus two. Explicit pages, latest and omitted-page views all match independent history and half-open interval totals. Attempting another removal step at the frozen boundary preserves the full exact save. Gapped measurement windows remain untouched.
+- Five malformed/out-of-range page commands and repeated checkpoint refusal produce no invented history and byte-identical saves. Independent resumed runs with and without intermediate chronology inspection produce identical bytes, not merely matching totals.
+- Four actual staged virtual surface steps: three pending phase states with zero committed history and one atomic tagged completion. Each page and exact saved/reopened state agrees with independent history. Viewing and resuming from the second pending state exactly matches uninterrupted completion. Additional independent virtual grid save versions exercise explicit patterned growth, exchange removal and exchange addition tags in the native console.
+- Ordinary Windows modal interaction remains untested; this is actual source-built native console output and read-only state evidence, not manual GUI or hardware qualification. No physical process recipe or hardware calibration claim.
+
+Reproduce from repository root:
+```sh
+g++ -std=c++20 -O2 -I plasma plasma/app/console.cpp plasma/model/lab.cpp plasma/processes/*.cpp plasma/examples/*.cpp -o /tmp/sift-activity-console
+python3 plasma/qa/activity_chronicle_cli_qa.py /tmp/sift-activity-console
+```
+
+Next QA: independently qualify the newly implemented saved-experiment endpoint comparison when surfaced to native entry points, especially actual save/reopen, independent unequal-window and pending/read-only controls. Do not repeat the completed chronology or coating witness absent a relevant code change.
