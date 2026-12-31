@@ -45,6 +45,8 @@ struct SourceProfile {
     bool operator==(const SourceProfile&) const = default;
 };
 SourceProfile referenceProfile(const Controls& c);
+// Optional toy directional launch weights per section column. Entries are left, normal, right.
+using LaunchColumns = std::vector<std::array<std::uint64_t,3>>;
 struct Ledger {
     std::uint64_t emittedEtch = 0, emittedFilm = 0;
     std::uint64_t acceptedEtch = 0, acceptedFilm = 0;
@@ -91,7 +93,7 @@ public:
     Revision revision() const { return identity_.value; }
     bool setControls(Controls c);
     Delta step(); // reference qualitative law, no equipment control
-    Delta step(const SourceProfile& profile); // normalizes packet rate by Controls::source
+    Delta step(const SourceProfile& profile, const LaunchColumns* field=nullptr); // normalizes packet rate by Controls::source
     void reset(); // restores specimen, ledger, initial seed, history; keeps operator knobs
     Diagnostics diagnostics() const;
     bool balanced() const;

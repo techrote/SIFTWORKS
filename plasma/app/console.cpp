@@ -10,6 +10,17 @@ void section(const Section& s){
     const char key[]=".#MFSgAS";
     for(int y=0;y<s.height;y++){for(int x=0;x<s.width;x++)std::cout<<key[static_cast<unsigned>(s.at(x,y))];std::cout<<'\n';}
 }
+void wafer(const Session& s){
+    auto f=s.field();if(!f){std::cout<<"Field off; uniform legacy launch.\n";return;}
+    const int r=f->spec.radius,span=2*r+1;
+    std::vector<std::string> rows(span,std::string(span,' '));
+    std::uint64_t peak=0;for(auto site:f->sites)peak=std::max(peak,site.retained);
+    for(const auto& site:f->sites)rows[site.y+r][site.x+r]=peak?":123456789"[site.retained*9/peak]:':';
+    for(auto row:rows)std::cout<<row<<'\n';
+    std::cout<<"Projected columns L/N/R:";
+    for(auto col:s.fieldColumns())std::cout<<" "<<col[0]<<"/"<<col[1]<<"/"<<col[2];
+    std::cout<<'\n';
+}
 void choose(Session& s,Mode m){if(!s.select(m))throw std::runtime_error("Finish pending ALD cycle or reset deep etch; NanoCVD/beam require an unmodified compatible trial");}
 void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto c=s.effectiveControls();auto x=l.ledger();auto p=s.profile();
  std::cout<<l.reference().specimen<<" | "<<shortName(s.mode())<<" | step "<<l.tick()
@@ -17,6 +28,10 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
     <<" | remaining etch/film "<<l.etchRemaining()<<'/'<<l.filmRemaining()<<" | etched "<<x.acceptedEtch<<" | film added "<<x.acceptedFilm
     <<" | lost/blocked/rejected "<<x.escaped<<'/'<<x.blocked<<'/'<<x.rejected<<" | max top recess/growth "<<d.maxNetRecess<<'/'<<d.maxNetGrowth
     <<" | outer/substrate top range "<<d.surfaceRange<<"/"<<d.substrateRange<<" | remaining damaged "<<d.damagedCells<<" severity "<<d.severitySum<<" | balanced "<<l.balanced()<<"\n";
+ if(auto f=s.field()){
+    std::cout<<"Toy wafer "<<fieldName(f->spec.family)<<" radius "<<f->spec.radius<<" | source/sink/retained "<<f->source<<"/"<<f->sink<<"/"<<f->retained<<" | L/N/R "<<f->directions[0]<<"/"<<f->directions[1]<<"/"<<f->directions[2]<<" | centre/middle/edge relative means ";
+    for(unsigned b=0;b<3;b++)std::cout<<processes::bandRelativeFlux(*f,b)<<" ";std::cout<<" (weight units, not packet stock)\n";
+ }
  if(deepMode(s.mode())){const auto& p=s.deepCursor();std::cout<<"Next phase "<<phaseName(p.phase)<<" "<<p.phaseTick<<"/"<<s.deepPhaseLimit()<<" completed cycles "<<p.completedCycles<<" (numerical ticks)\n";}
  if(auto b=s.beamExchange()){
     auto d=b->ledger();auto c=s.beamControls();std::uint64_t donor=0;for(auto n:b->target())donor+=n;
@@ -47,7 +62,7 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
 int main(){
     Session s;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -55,6 +70,25 @@ int main(){
             if(cmd=="quit")break;
             if(cmd=="run"){unsigned n;if(!(in>>n)||n>1000)throw std::runtime_error("enter 0..1000 steps");for(unsigned i=0;i<n;i++)s.step();}
             else if(cmd=="step")s.step();
+            else if(cmd=="wafer")wafer(s);
+            else if(cmd=="field"){
+                std::string kind;in>>kind;
+                if(kind=="off"){if(!s.setField(std::nullopt))throw std::runtime_error("reset before changing field");}
+                else{
+                    processes::FieldSpec f;
+                    if(kind=="dome")f.family=processes::FieldFamily::BroadDome;
+                    else if(kind=="plate")f.family=processes::FieldFamily::FlatPlate;
+                    else if(kind=="cloud")f.family=processes::FieldFamily::DiffuseCloud;
+                    else if(kind=="spot")f.family=processes::FieldFamily::DirectedSpot;
+                    else throw std::runtime_error("unknown field family");
+                    if(in>>std::ws&&!in.eof()){
+                        if(!(in>>f.radius>>f.sourceX>>f.sourceY>>f.sinkX>>f.sinkY>>f.sourceWeight>>f.sinkWeight>>f.spread))
+                            throw std::runtime_error("enter all eight fictional field parameters");
+                        std::string extra;if(in>>extra)throw std::runtime_error("unexpected field parameter");
+                    }
+                    if(!s.setField(f))throw std::runtime_error("reset first; fields support reference, named etch and continuous film only");
+                }
+            }
             else if(cmd=="icp")choose(s,Mode::CobraICP);else if(cmd=="rie")choose(s,Mode::CapacitiveRIE);else if(cmd=="pe")choose(s,Mode::CapacitivePE);
             else if(cmd=="etch")choose(s,Mode::ReferenceEtch);else if(cmd=="deposit")choose(s,Mode::ReferenceDeposit);
             else if(cmd=="ordinary")choose(s,Mode::PolishOrdinary);else if(cmd=="ppde")choose(s,Mode::PolishSelective);

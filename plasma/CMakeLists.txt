@@ -73,3 +73,11 @@ add_test(NAME siftworks-plasma-beam-sparse-qa COMMAND siftworks-plasma-beam-spar
 add_executable(siftworks-plasma-beam-session-check host/beam_session_witness.cpp)
 target_link_libraries(siftworks-plasma-beam-session-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-beam-session COMMAND siftworks-plasma-beam-session-check)
+
+# Stage H field integration and separately authored independent QA.
+add_executable(siftworks-plasma-stage-h-field-qa qa/stage_h_field_qa.cpp)
+target_link_libraries(siftworks-plasma-stage-h-field-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-stage-h-field-qa COMMAND siftworks-plasma-stage-h-field-qa)
+add_executable(siftworks-plasma-field-session-check host/field_session_witness.cpp)
+target_link_libraries(siftworks-plasma-field-session-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-field-session COMMAND siftworks-plasma-field-session-check)

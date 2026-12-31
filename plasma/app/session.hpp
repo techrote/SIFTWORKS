@@ -9,6 +9,7 @@
 #include "examples/silicon_trench.hpp"
 #include "examples/coating_fixture.hpp"
 #include "app/surface_transaction.hpp"
+#include "app/field_setup.hpp"
 #include "examples/nanogrowth_fixture.hpp"
 #include "examples/beam_fixture.hpp"
 #include "processes/beam_exchange.hpp"
@@ -48,9 +49,13 @@ inline const char* shortName(Mode m){
     case Mode::CapacitiveRIE:return "Capacitive RIE";case Mode::CapacitivePE:return "Capacitive PE";
     case Mode::ReferenceDeposit:return "Reference film";case Mode::PolishOrdinary:return "Ordinary SiC removal";case Mode::PolishSelective:return "PPDE-inspired selective";case Mode::CyclicDRIE:return "Cyclic DRIE";case Mode::UnprotectedDRIE:return "Unprotected deep etch";case Mode::SmoothDRIE:return "Straight-ray reference";case Mode::PECVD:return "PECVD";case Mode::ICPCVD:return "ICPCVD";case Mode::ALD:return "Cyclic ALD";case Mode::NanoCVD:return "NanoCVD patterned growth";case Mode::BeamEtch:return "IBE virtual removal";case Mode::BeamDeposit:return "IBD virtual transfer";default:return "Invalid";}
 }
+inline bool fieldMode(Mode m){return named(m)||continuousMode(m)||m==Mode::ReferenceEtch||m==Mode::ReferenceDeposit;}
 class Session {
     Lab lab_{examples::layeredMesa().reference};
     Mode mode_=Mode::CobraICP;
+    std::optional<processes::Field> field_;
+    LaunchColumns fieldColumns_;
+    void rebuildFieldColumns(){if(field_)fieldColumns_=projectField(*field_,lab_.section().width);else fieldColumns_.clear();}
     std::array<Knobs,modeCount> knobs_{};
     processes::DeepEtchCursor deepCursor_{};
     std::optional<SurfaceTransaction> surface_;
@@ -171,10 +176,17 @@ public:
         if(continuousMode(mode_))return processes::continuousDepositionPlan(continuousStyle(mode_),knobs().source).profile;
         return named(mode_)?processes::planEtch(processMode(mode_),processKnobs()).profile:referenceProfile(effective());
     }
+    const processes::Field* field()const{return field_?&*field_:nullptr;}
+    const LaunchColumns& fieldColumns()const{return fieldColumns_;}
+    bool setField(std::optional<processes::FieldSpec> spec){
+        if(lab_.tick()||surface_||(spec&&!fieldMode(mode_)))return false;
+        if(spec)field_=processes::sampleField(*spec);else field_.reset();
+        rebuildFieldColumns();return true;
+    }
     bool select(Mode m){
         if(id(m)>=modeCount)return false;
         if(m==mode_)return true;
-        if(surface_)return false;
+        if(surface_||(field_&&!fieldMode(m)))return false;
         // A cyclic trial has a single verifiable phase history. Preserve it;
         // use Save and Reset before choosing a different operation.
         if(lab_.tick()!=0&&(deepMode(m)||deepMode(mode_)||beamMode(m)||beamMode(mode_)))return false;
@@ -211,6 +223,7 @@ public:
         const auto& k=knobs();return {k.source!=0,k.bias>=25,k.bias>=50,int(std::min(4u,k.spread/20u))-2};
     }
     Delta step(){
+        if(field_)return lab_.step(profile(),&fieldColumns_);
         if(beamMode(mode_)){
             if(!beam_)throw std::logic_error("select a fresh beam terrace");
             const unsigned n=(24*knobs().source+99)/100;
@@ -278,13 +291,14 @@ public:
         default:throw std::invalid_argument("unknown specimen");}
         surface_.reset();nano_.reset();beam_.reset();
         const bool nanoSample=s==Sample::Nano||s==Sample::NanoUnseeded;
+        if(field_&&(nanoSample||s==Sample::Beam)){field_.reset();fieldColumns_.clear();}
         const bool beamSample=s==Sample::Beam;
         lab_=Lab(std::move(r),20261230,beamSample?beamStock:12000,beamSample?beamStock:nanoSample?nanoStock:12000);
         if(beamSample){if(!beamMode(mode_))mode_=Mode::BeamEtch;beam_=rebuildBeam(mode_);}
         else if(beamMode(mode_))mode_=Mode::ReferenceEtch;
         if(nanoSample){mode_=Mode::NanoCVD;nano_=rebuildNano();}
         else if(mode_==Mode::NanoCVD)mode_=Mode::ReferenceDeposit;
-        resetCursor();sync();
+        resetCursor();rebuildFieldColumns();sync();
     }
     bool canEditMask()const{
         const auto& r=lab_.reference();
@@ -310,14 +324,15 @@ public:
         const bool nano=id(mode_)==id(Mode::NanoCVD)||knobs_[id(Mode::NanoCVD)]!=Knobs{}||
             std::any_of(lab_.history().begin(),lab_.history().end(),[](const HistoryEntry& e){return e.nanoShape!=0;});
         const bool beam=beamMode(mode_)||knobs_[id(Mode::BeamEtch)]!=Knobs{}||knobs_[id(Mode::BeamDeposit)]!=Knobs{};
-        const unsigned version=beam?6:nano?5:dep?4:deep?3:extended?2:1;
+        const unsigned version=field_?7:beam?6:nano?5:dep?4:deep?3:extended?2:1;
         out<<"SIFT_PLASMA_SESSION "<<version<<'\n'<<id(mode_)<<'\n';
-        for(unsigned i=0;i<(version==6?modeCount:version==5?nanoModeCount:version==4?depositionModeCount:version==3?deepModeCount:version==2?damageModeCount:legacyModeCount);i++){const auto& k=knobs_[i];out<<k.source<<' '<<k.bias<<' '<<k.spread<<'\n';}
+        for(unsigned i=0;i<(version>=6?modeCount:version==5?nanoModeCount:version==4?depositionModeCount:version==3?deepModeCount:version==2?damageModeCount:legacyModeCount);i++){const auto& k=knobs_[i];out<<k.source<<' '<<k.bias<<' '<<k.spread<<'\n';}
         if(deepMode(mode_))processes::saveDeepEtchCursor(out,deepStyle(mode_),deepKnobs(),deepCursor_);
         if(version>=4){
             auto p=pendingSurface();
             out<<(p?static_cast<unsigned>(p->phase()):0)<<' '<<(p?p->ledgerA().emitted:0)<<' '<<(p?p->ledgerB().emitted:0)<<'\n';
         }
+        if(field_){const auto& f=field_->spec;out<<static_cast<unsigned>(f.family)<<' '<<f.radius<<' '<<f.sourceX<<' '<<f.sourceY<<' '<<f.sinkX<<' '<<f.sinkY<<' '<<f.sourceWeight<<' '<<f.sinkWeight<<' '<<f.spread<<'\n';}
         lab_.save(out);
     }
     static Session load(std::istream& in,bool& legacy){
@@ -331,7 +346,7 @@ public:
             result.mode_=c.operation==Operation::Etch?Mode::ReferenceEtch:Mode::ReferenceDeposit;
             result.knobs_[id(result.mode_)]={c.source,c.bias,c.spread};result.sync();legacy=true;return result;
         }
-        if(magic!="SIFT_PLASMA_SESSION"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6))throw std::runtime_error("unknown session version");
+        if(magic!="SIFT_PLASMA_SESSION"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7))throw std::runtime_error("unknown session version");
         unsigned m;if(!(head>>m)||m>=(version==1?legacyModeCount:version==2?damageModeCount:version==3?deepModeCount:version==4?depositionModeCount:version==5?nanoModeCount:modeCount))throw std::runtime_error("invalid session mode");
         result.mode_=static_cast<Mode>(m);
         for(unsigned i=0;i<(version==1?legacyModeCount:version==2?damageModeCount:version==3?deepModeCount:version==4?depositionModeCount:version==5?nanoModeCount:modeCount);++i){auto& k=result.knobs_[i];
@@ -346,7 +361,15 @@ public:
         unsigned surfacePhase=0;std::uint64_t a=0,b=0;
         if(version>=4&&(!(head>>surfacePhase>>a>>b)||surfacePhase>3||
             (!surfacePhase&&(a||b))||(surfacePhase&&result.mode_!=Mode::ALD)))throw std::runtime_error("invalid pending coating header");
+        if(version==7){
+            processes::FieldSpec f;unsigned family;
+            if(!fieldMode(result.mode_)||!(head>>family>>f.radius>>f.sourceX>>f.sourceY>>f.sinkX>>f.sinkY>>f.sourceWeight>>f.sinkWeight>>f.spread)||family>3)
+                throw std::runtime_error("invalid saved field setup");
+            f.family=static_cast<processes::FieldFamily>(family);
+            result.field_=processes::sampleField(f);
+        }
         result.lab_=Lab::load(head);
+        result.rebuildFieldColumns();
         if(surfacePhase)result.restoreSurface(surfacePhase,a,b);
         if(result.mode_==Mode::NanoCVD){
             result.nano_=result.rebuildNano();

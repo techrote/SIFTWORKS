@@ -159,7 +159,17 @@ unsigned Lab::draw(unsigned limit){
 }
 bool Lab::setControls(Controls c){if(!c.valid())return false;controls_=c;return true;}
 Delta Lab::step(){return step(referenceProfile(controls_));}
-Delta Lab::step(const SourceProfile& p){
+Delta Lab::step(const SourceProfile& p,const LaunchColumns* field){
+    std::vector<unsigned> cumulative;
+    unsigned sum=0;
+    if(field){
+        if(field->size()!=static_cast<std::size_t>(current_.width))throw std::invalid_argument("field width mismatch");
+        for(const auto& column:*field)for(auto w:column){
+            if(w>0xffffffffu-sum)throw std::invalid_argument("field weight overflow");
+            sum+=static_cast<unsigned>(w);cumulative.push_back(sum);
+        }
+        if(!sum)return {}; // dark field: no emission or history mutation
+    }
     if(!p.valid())throw std::invalid_argument("invalid profile");
     if(ticks_>=maxTicks)throw std::runtime_error("history capacity reached; save or reset");
     Delta d; const bool etch=controls_.operation==Operation::Etch;
@@ -171,8 +181,18 @@ Delta Lab::step(const SourceProfile& p){
         ++d.emitted;
         const bool direct=draw(100)<p.directFraction;
         const unsigned spread=direct?p.directSpread:p.neutralSpread;
-        const int slope=std::clamp(p.tilt+static_cast<int>(draw(2*spread+1))-static_cast<int>(spread),-100,100);
-        const int x=static_cast<int>(draw(static_cast<unsigned>(current_.width)));
+        const int offset=static_cast<int>(draw(2*spread+1))-static_cast<int>(spread);
+        int x, slope;
+        if(field){
+            const auto q=draw(sum);
+            const auto i=static_cast<unsigned>(std::upper_bound(cumulative.begin(),cumulative.end(),q)-cumulative.begin());
+            x=static_cast<int>(i/3);
+            const int lobe=i%3==0?-std::abs(offset):i%3==2?std::abs(offset):offset/2;
+            slope=std::clamp(p.tilt+lobe,-100,100);
+        }else{
+            slope=std::clamp(p.tilt+offset,-100,100);
+            x=static_cast<int>(draw(static_cast<unsigned>(current_.width)));
+        }
         const auto hit=trace(current_,x,slope);
         if(hit.index<0){++d.escaped;continue;}
         Material m=current_.cells[hit.index];
