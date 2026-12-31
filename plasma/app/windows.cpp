@@ -19,6 +19,7 @@
 #include "app/activity_chronicle_view.hpp"
 #include "app/endpoint_compare_view.hpp"
 #include "app/virtual_authoring.hpp"
+#include "app/fresh_picture_authoring.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
@@ -34,7 +35,7 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures, FreshPicture };
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool layoutAction(Action a){return a>=Action::LayoutWhole&&a<=Action::LayoutBands;}
@@ -160,7 +161,7 @@ Layout layout(const App& a,int w,int h){
     x=20;y=132;add(110,Action::Trench,"Si trenches");add(110,Action::SealedTrench,"Si sealed");x+=16;add(128,Action::DRIE,"Cyclic DRIE");add(154,Action::Unprotected,"Unprotected etch");add(122,Action::Smooth,"Straight-ray");add(90,Action::Coating,"Coating");add(74,Action::PECVD,"PECVD");add(77,Action::ICPCVD,"ICPCVD");add(66,Action::ALD,"ALD");
     x=20;y=164;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");add(125,Action::BeamSample,"Beam terrace");add(95,Action::IBE,"IBE removal");add(95,Action::IBD,"IBD transfer");add(142,Action::Sequence,"Virtual sequence");add(106,Action::Gallery,"Layer gallery");
     x=20;y=196;add(72,Action::FieldOff,"Field off");add(60,Action::FieldDome,"Dome");add(60,Action::FieldPlate,"Plate");add(60,Action::FieldCloud,"Cloud");add(55,Action::FieldSpot,"Spot");add(118,Action::Checkpoint,"Freeze after etch");add(98,Action::Regions,"Edit regions");add(102,Action::Compare,a.compareEtched?"Show original":"Show etched");
-    add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");add(112,Action::FilmPatches,a.filmPatches.enabled()?"Patches on":"Film patches");
+    add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");add(112,Action::FilmPatches,a.filmPatches.enabled()?"Patches on":"Film patches");add(112,Action::FreshPicture,"Fresh picture");
     x=20;y=228;add(124,Action::LayoutWhole,"Use whole");add(126,Action::LayoutThirds,"Use thirds");add(142,Action::LayoutBands,"Use visible bands");add(138,Action::ExperimentCard,"Experiment card");add(166,Action::CoatingObservation,"Coating observation");add(142,Action::ActivityChronicle,"Activity chronicle");add(130,Action::CompareSaves,"Compare saves");add(106,Action::PairedPictures,a.pairedPictures.enabled()?"Pair on":"Pair motifs");
     const int col=(w-60)/3;
     for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),301,col-4,15);
@@ -705,6 +706,94 @@ void pairedPicturesAction(HWND wnd,App& a){
     a.editMask=false;a.editRegions=false;
     a.message="Paired picture colours are visual equality classes, not material colours. Hover either live interval.";
 }
+struct PictureDialog {
+    FreshPictureDraft draft;
+    std::array<HWND,8> fields{};
+    HWND status=nullptr;
+    std::optional<examples::FreshPicturePreview> preview;
+};
+void updatePictureDraft(HWND wnd,PictureDialog& d){
+    d.preview=d.draft.preview();
+    const auto text=d.preview?std::to_string(d.preview->strokes.size())+" strokes / "+
+        std::to_string(d.preview->changedCoordinates)+" changed coordinates (draft only)":"Invalid draft.";
+    SetWindowTextA(d.status,text.c_str());
+    InvalidateRect(wnd,nullptr,FALSE);
+}
+INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
+    auto* d=reinterpret_cast<PictureDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
+    if(msg==WM_INITDIALOG){
+        d=reinterpret_cast<PictureDialog*>(lp);SetWindowLongPtrW(wnd,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
+        SetWindowTextA(wnd,"Fresh fictional colour picture");
+        authorControl(wnd,"STATIC","Tick-zero drawing only. Palette IDs are existing picture colours.",SS_LEFT,10,5,345,12);
+        const char* labels[]={"Shape","X","Y","W","H","Colour","Match","Reflection"};
+        const int xs[]={10,65,99,133,167,201,240,292};
+        const int ws[]={50,30,30,30,30,35,48,63};
+        const char* defaults[]={"rect","0","0","1","1","3","any","single"};
+        for(int i=0;i<8;i++){
+            authorControl(wnd,"STATIC",labels[i],SS_LEFT,xs[i],20,ws[i],12);
+            d->fields[i]=authorControl(wnd,"EDIT",defaults[i],ES_AUTOHSCROLL|WS_TABSTOP,xs[i],34,ws[i],17,300+i);
+        }
+        d->status=authorControl(wnd,"STATIC","",SS_LEFT,10,117,345,12);
+        authorControl(wnd,"STATIC","rect / ellipse / diamond; 0..7; any or ID; single / mirror",SS_LEFT,10,130,345,12);
+        authorControl(wnd,"BUTTON","Add stroke",BS_PUSHBUTTON|WS_TABSTOP,10,145,83,19,330);
+        authorControl(wnd,"BUTTON","Undo stroke",BS_PUSHBUTTON|WS_TABSTOP,100,145,83,19,331);
+        authorControl(wnd,"BUTTON","Accept fresh",BS_PUSHBUTTON|WS_TABSTOP,190,145,89,19,IDOK);
+        authorControl(wnd,"BUTTON","Cancel",BS_PUSHBUTTON|WS_TABSTOP,286,145,69,19,IDCANCEL);
+        updatePictureDraft(wnd,*d);return TRUE;
+    }
+    if(!d)return FALSE;
+    if(msg==WM_PAINT){
+        PAINTSTRUCT ps{};auto dc=BeginPaint(wnd,&ps);
+        RECT r{10,55,355,100};MapDialogRect(wnd,&r);
+        fill(dc,r,RGB(30,35,44));
+        if(d->preview){
+            const auto& p=d->preview->picture;
+            const double scale=std::min(double(width(r))/p.width,double(height(r))/p.height);
+            const int iw=std::max(1,int(p.width*scale)),ih=std::max(1,int(p.height*scale));
+            pixels(dc,box(r.left+(width(r)-iw)/2,r.top+(height(r)-ih)/2,iw,ih),p,false);
+        }
+        for(unsigned i=0;i<material_count;++i){
+            RECT swatch{10+int(i)*42,102,27+int(i)*42,114};MapDialogRect(wnd,&swatch);
+            fill(dc,swatch,matColor(static_cast<Material>(i)));
+            RECT label{29+int(i)*42,102,51+int(i)*42,114};MapDialogRect(wnd,&label);
+            lineText(dc,label,std::to_string(i),GetSysColor(COLOR_BTNTEXT));
+        }
+        EndPaint(wnd,&ps);return TRUE;
+    }
+    if(msg!=WM_COMMAND)return FALSE;
+    switch(LOWORD(wp)){
+    case 330:{
+        auto r=pictureStroke(authorText(d->fields[0]),authorText(d->fields[1]),authorText(d->fields[2]),
+            authorText(d->fields[3]),authorText(d->fields[4]),authorText(d->fields[5]),authorText(d->fields[6]),
+            authorText(d->fields[7]),d->draft.source());
+        if(!r||!d->draft.add(*r)){SetWindowTextA(d->status,"Invalid stroke; existing draft retained.");return TRUE;}
+        updatePictureDraft(wnd,*d);return TRUE;
+    }
+    case 331:d->draft.undo();updatePictureDraft(wnd,*d);return TRUE;
+    case IDOK:
+        if(!d->preview||!d->preview->changedCoordinates){SetWindowTextA(d->status,"No net edits to accept.");return TRUE;}
+        if(MessageBoxA(wnd,"Accept this drawing as a fresh toy picture? Default session state and thirds replace the current unworked setup.",
+                       "Confirm fresh fictional drawing",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK)return TRUE;
+        EndDialog(wnd,IDOK);return TRUE;
+    case IDCANCEL:EndDialog(wnd,IDCANCEL);return TRUE;
+    }
+    return FALSE;
+}
+void pictureAction(HWND wnd,App& a){
+    a.running=false;
+    auto draft=FreshPictureDraft::begin(a.session);
+    if(!draft){a.message="Fresh undamaged tick-zero picture required; worked trial retained.";return;}
+    PictureDialog edit{std::move(*draft)};NativeAuthorTemplate t;
+    const auto outcome=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,pictureProc,
+                                               reinterpret_cast<LPARAM>(&edit));
+    if(outcome!=IDOK){a.message="Picture draft cancelled; specimen unchanged.";return;}
+    try{
+        if(!edit.draft.accept(a.session,true)){a.message="Stale or empty picture draft refused; trial unchanged.";return;}
+        a.cardPlan.clear();a.pairedPictures.clear();if(a.filmPatches.enabled())a.filmPatches.toggle();
+        a.editMask=false;a.editRegions=false;a.damageOverlay=true;a.chamberScroll=0;
+        a.message="Fresh fictional picture loaded. New thirds; default toy state.";
+    }catch(const std::exception& e){a.message=e.what();}
+}
 void galleryAction(HWND wnd,App& a){
     a.running=false;a.session.pauseSequence();
     if(a.session.sequence()||a.session.pendingSurface()){
@@ -892,7 +981,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
             a->chamberScroll=l.viewport.move(contains(l.chamberUp,x,y)?-80:80);
             InvalidateRect(wnd,nullptr,FALSE);return 0;
         }
-        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::PairedPictures)pairedPicturesAction(wnd,*a);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
+        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::FreshPicture)pictureAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::PairedPictures)pairedPicturesAction(wnd,*a);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
             const auto layouts=processes::referenceLayouts(a->session.lab().reference());
             const auto* chosen=findLayout(layouts,layoutKind(b.action));
             if(!chosen)a->message="Layout unavailable for this reference; windows retained.";

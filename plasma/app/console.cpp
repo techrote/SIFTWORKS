@@ -6,6 +6,7 @@
 #include "app/activity_chronicle_view.hpp"
 #include "app/endpoint_compare_view.hpp"
 #include "app/paired_picture_inspection.hpp"
+#include "app/fresh_picture_authoring.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -105,9 +106,9 @@ void status(const Session& s){if(s.sequence())std::cout<<s.sequenceText()<<'\n';
 }
 }
 int main(){
-    Session s;CardPlan plan;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
+    Session s;CardPlan plan;std::optional<FreshPictureDraft> picture;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | picture begin|add SHAPE X Y W H COLOUR MATCH single|mirror|undo|preview|accept FRESH|cancel | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -172,6 +173,34 @@ int main(){
                 auto left=loadEndpoint(request.left),right=loadEndpoint(request.right);
                 auto result=requireEndpointComparison(left,right,request.windows);
                 for(std::size_t i=0;i<result.regions.size();++i)std::cout<<endpointRegionText(result,i)<<'\n';
+            }
+            else if(cmd=="picture"){
+                std::string action,extra;in>>action;
+                if(action=="add"){
+                    if(!picture)throw std::runtime_error("Begin a fresh picture draft first.");
+                    std::string shape,x,y,w,h,colour,match,mirror;
+                    if(!(in>>shape>>x>>y>>w>>h>>colour>>match>>mirror)||(in>>extra))
+                        throw std::runtime_error("picture add rect|ellipse|diamond X Y W H COLOUR(0..7) MATCH(any|0..7) single|mirror");
+                    auto r=pictureStroke(shape,x,y,w,h,colour,match,mirror,picture->source());
+                    if(!r||!picture->add(*r))throw std::runtime_error("Invalid picture stroke; draft retained.");
+                }else if(action=="accept"){
+                    std::string confirm;if(!(in>>confirm)||(in>>extra)||confirm!="FRESH"||!picture||!picture->accept(s,true))
+                        throw std::runtime_error("Fresh nonempty unchanged-source draft and explicit FRESH confirmation required.");
+                    picture.reset();plan.clear();std::cout<<"Fresh fictional picture accepted; default toy state and new thirds.\n";
+                }else{
+                    if(in>>extra)throw std::runtime_error("Unexpected picture argument.");
+                    if(action=="begin"){
+                        if(picture)throw std::runtime_error("Cancel existing draft before starting another.");
+                        picture=FreshPictureDraft::begin(s);if(!picture)throw std::runtime_error("Fresh undamaged tick-zero picture required.");
+                    }else if(action=="cancel"){picture.reset();std::cout<<"Picture draft cancelled.\n";}
+                    else if(action=="undo"){if(!picture||!picture->undo())throw std::runtime_error("No picture stroke to undo.");}
+                    else if(action=="preview"){
+                        if(!picture)throw std::runtime_error("No picture draft.");
+                        auto preview=picture->preview();if(!preview)throw std::runtime_error("Invalid picture draft.");
+                        section(preview->picture);
+                        std::cout<<"Draft only; "<<preview->changedCoordinates<<" changed picture coordinates; "<<preview->strokes.size()<<" strokes.\n";
+                    }else throw std::runtime_error("picture begin|add|undo|preview|accept FRESH|cancel");
+                }
             }
             else if(cmd=="pair-picture"){
                 std::string left,right,span,orientation,extra;

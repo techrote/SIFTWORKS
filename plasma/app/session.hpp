@@ -13,6 +13,7 @@
 #include "examples/nanogrowth_fixture.hpp"
 #include "examples/beam_fixture.hpp"
 #include "examples/layer_gallery.hpp"
+#include "examples/fresh_picture_stencil.hpp"
 #include "processes/beam_exchange.hpp"
 #include "processes/workflow_readout.hpp"
 #include <iomanip>
@@ -501,6 +502,24 @@ public:
         next.lab_=Lab(examples::layerGallery(drawing));
         next.mode_=Mode::ReferenceEtch;
         if(!next.setRegions(examples::galleryWindows()))throw std::logic_error("invalid gallery regions");
+        next.sync();
+        *this=std::move(next);
+        return true;
+    }
+    // Fresh fictional picture only: cannot erase worked state, pending state,
+    // sequence plans or an aligned severity plane. Never edits live cells.
+    bool authorFreshPicture(const Section& expected,std::span<const examples::PictureStroke> strokes){
+        if(sequence_||surface_||lab_.tick()||afterEtch_||lab_.reference()!=expected)return false;
+        auto preview=examples::acceptFreshPicture(expected,lab_.reference(),strokes);
+        if(!preview||!preview->changedCoordinates)return false;
+        preview->picture.specimen="Fresh fictional colour picture";
+        Session next;
+        next.lab_=Lab(std::move(preview->picture));
+        next.mode_=Mode::ReferenceEtch;
+        const int w=next.lab_.reference().width;
+        if(!next.setRegions(w<3?std::vector<processes::FeatureWindow>{{0,w}}:
+                                  std::vector<processes::FeatureWindow>{{0,w/3},{w/3,2*w/3},{2*w/3,w}}))
+            throw std::logic_error("invalid picture regions");
         next.sync();
         *this=std::move(next);
         return true;
