@@ -79,3 +79,9 @@ add_executable(siftworks-plasma-experiment-template-check tests/workflow_experim
 target_link_libraries(siftworks-plasma-experiment-template-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-experiment-template COMMAND siftworks-plasma-experiment-template-check)
 set_tests_properties(siftworks-plasma-experiment-template PROPERTIES PASS_REGULAR_EXPRESSION "Virtual experiment templates PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Coating-only history, actual phase and independent reference-access contrasts.
+add_executable(siftworks-plasma-coating-observation-check tests/coating_experiment_witness.cpp)
+target_link_libraries(siftworks-plasma-coating-observation-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-coating-observation COMMAND siftworks-plasma-coating-observation-check)
+set_tests_properties(siftworks-plasma-coating-observation PROPERTIES PASS_REGULAR_EXPRESSION "Virtual coating observation PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
