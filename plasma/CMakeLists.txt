@@ -116,3 +116,8 @@ add_test(NAME siftworks-plasma-coating-ui COMMAND siftworks-plasma-coating-ui-ch
 add_executable(siftworks-plasma-activity-ui-check host/activity_chronicle_ui_witness.cpp)
 target_link_libraries(siftworks-plasma-activity-ui-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-activity-ui COMMAND siftworks-plasma-activity-ui-check)
+
+# Authored two-stage virtual sequence uses the same canonical Session.
+add_executable(siftworks-plasma-sequence-check host/sequence_session_witness.cpp)
+target_link_libraries(siftworks-plasma-sequence-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-sequence-session COMMAND siftworks-plasma-sequence-check)

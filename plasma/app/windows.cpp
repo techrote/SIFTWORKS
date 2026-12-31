@@ -27,7 +27,7 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence };
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool layoutAction(Action a){return a>=Action::LayoutWhole&&a<=Action::LayoutBands;}
@@ -40,11 +40,21 @@ struct App {
     int dragging=-1, mouseX=-1,mouseY=-1;
     unsigned detail=0;
     std::string message="Ready. Choose virtual chamber, change controls, Run or Step.";
-    void knob(int n,unsigned value){session.knob(static_cast<unsigned>(n),value);}
+    void knob(int n,unsigned value){
+        if(!session.knob(static_cast<unsigned>(n),value)&&session.sequence())message="Authored sequence owns its mode and controls; pause/clear to edit manually.";
+    }
     void advance(){
+        if(session.sequence()&&session.sequenceProgress().state!=SequenceState::Ready){
+            running=false;message=session.sequenceText();return;
+        }
         if(!session.remaining()){running=false;message="Selected phase reservoir exhausted; save or reset the trial.";return;}
         editMask=false;
         try{auto d=session.step();
+            if(session.sequence()){
+                message=session.sequenceText();
+                if(session.sequenceProgress().state!=SequenceState::Ready)running=false;
+                return;
+            }
             if(session.mode()==Mode::ALD){message="Next: "+std::string(surfacePhaseName(session.surfacePhase()))+" | committed "+std::to_string(d.deposited)+" film cells";if(!session.knobs().source)running=false;return;}
             message="Last step: "+std::to_string(d.emitted)+" source; "+std::to_string(d.etched+d.deposited)+" actual changes.";
             if(!d.emitted&&(session.knobs().source==0||(session.field()&&session.field()->retained==0))){running=false;message="Source or toy field is dark. No geometry or inventory changes.";}
@@ -56,6 +66,7 @@ struct App {
         }
         if(sampleAction(a)){
             running=false;editMask=false;editRegions=false;
+            if(session.sequence()){message="Clear the authored sequence before replacing the specimen.";return;}
             if(session.pendingSurface()){message="Finish pending ALD cycle or Reset before replacing specimen.";return;}
             session.sample(static_cast<Sample>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::InP)));cardPlan.clear();damageOverlay=true;
             message="Fresh specimen loaded; selected tool settings retained.";return;
@@ -86,8 +97,21 @@ struct App {
             }else message=editRegions?"Click nearest boundary on the reference image to adjust region split.":"Region edit off.";break;
         case Action::Compare:compareEtched=!compareEtched;break;
         case Action::Detail:if(session.afterEtch()){detail=(detail+1)%workflowDetailCount;message="Regional view: "+std::string(workflowDetailName(detail));}else message="Freeze after etch to inspect details.";break;
-        case Action::Run:running=!running;editMask=false;editRegions=false;message=running?"Running normalized steps.":"Paused.";break;
-        case Action::Step:running=false;advance();break;
+        case Action::Run:
+            editMask=false;editRegions=false;
+            if(session.sequence()){
+                if(running){session.pauseSequence();running=false;}
+                else running=session.resumeSequence();
+                message=session.sequenceText();
+            }else{running=!running;message=running?"Running normalized steps.":"Paused.";}
+            break;
+        case Action::Step:
+            running=false;
+            if(session.sequence()){
+                if(session.resumeSequence()){advance();session.pauseSequence();}
+                message=session.sequenceText();
+            }else advance();
+            break;
         case Action::Reset:running=false;editMask=false;editRegions=false;session.reset();cardPlan.clear();message="Reference restored; source stock and history reset.";break;
         case Action::EditMask:running=false;editRegions=false;
             editMask=session.canEditMask()&&!editMask;message=editMask?"Mask edit: click a reference column to toggle its row-17 mask.":"Mask edit off (only fresh layered specimens).";break;
@@ -121,7 +145,7 @@ Layout layout(const App& a,int w,int h){
     x=20;y=100;add(117,Action::RefEtch,"Reference etch");add(133,Action::ICP,"Cobra ICP-RIE");
     add(123,Action::RIE,"Capacitive RIE");add(122,Action::PE,"Capacitive PE");add(112,Action::Film,"Reference film");add(116,Action::PolishOrd,"Ordinary SiC");add(128,Action::PolishSel,"Selective PPDE");add(102,Action::Endpoint,"+300 cells");add(96,Action::DamageOverlay,a.damageOverlay?"Damage on":"Damage off");
     x=20;y=132;add(110,Action::Trench,"Si trenches");add(110,Action::SealedTrench,"Si sealed");x+=16;add(128,Action::DRIE,"Cyclic DRIE");add(154,Action::Unprotected,"Unprotected etch");add(122,Action::Smooth,"Straight-ray");add(90,Action::Coating,"Coating");add(74,Action::PECVD,"PECVD");add(77,Action::ICPCVD,"ICPCVD");add(66,Action::ALD,"ALD");
-    x=20;y=164;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");add(125,Action::BeamSample,"Beam terrace");add(95,Action::IBE,"IBE removal");add(95,Action::IBD,"IBD transfer");
+    x=20;y=164;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");add(125,Action::BeamSample,"Beam terrace");add(95,Action::IBE,"IBE removal");add(95,Action::IBD,"IBD transfer");add(142,Action::Sequence,"Virtual sequence");
     x=20;y=196;add(72,Action::FieldOff,"Field off");add(60,Action::FieldDome,"Dome");add(60,Action::FieldPlate,"Plate");add(60,Action::FieldCloud,"Cloud");add(55,Action::FieldSpot,"Spot");add(118,Action::Checkpoint,"Freeze after etch");add(98,Action::Regions,"Edit regions");add(102,Action::Compare,a.compareEtched?"Show original":"Show etched");
     add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");
     x=20;y=228;add(124,Action::LayoutWhole,"Use whole");add(126,Action::LayoutThirds,"Use thirds");add(142,Action::LayoutBands,"Use visible bands");add(138,Action::ExperimentCard,"Experiment card");add(166,Action::CoatingObservation,"Coating observation");add(142,Action::ActivityChronicle,"Activity chronicle");add(130,Action::CompareSaves,"Compare saves");
@@ -403,7 +427,7 @@ void fileAction(HWND wnd,App& a,bool save){
     try{
         const std::filesystem::path p(path);
         if(save){std::ofstream f(p);a.session.save(f);f.close();if(!f)throw std::runtime_error("snapshot write failed");}
-        else{std::ifstream f(p);bool legacy=false;auto next=Session::load(f,legacy);a.session=std::move(next);a.cardPlan.clear();a.message=legacy?"Legacy model opened in reference mode; named tool identity not stored.":"Named-tool session restored.";}
+        else{std::ifstream f(p);bool legacy=false;auto next=Session::load(f,legacy);a.session=std::move(next);a.cardPlan.clear();a.message=a.session.sequence()?a.session.sequenceText():legacy?"Legacy model opened in reference mode; named tool identity not stored.":"Named-tool session restored.";}
         if(save)a.message="Session saved, including mode settings, specimen and exact history.";
     }catch(const std::exception& e){a.message=e.what();MessageBoxA(wnd,e.what(),"Snapshot failed",MB_OK|MB_ICONERROR);}
 }
@@ -434,6 +458,43 @@ void experimentAction(HWND wnd,App& a,int x,int y){
     const auto info=experimentCardText(a.session,a.cardPlan);
     MessageBoxA(wnd,info.c_str(),"Virtual experiment card - advisory only",MB_OK|MB_ICONINFORMATION);
     a.message="Experiment card inspected; no simulation or measurement changes.";
+}
+// Author via the existing advisory card's chosen virtual modes and explicitly
+// bounded tutorial goals. CLI supports arbitrary valid cell goals/turn limits.
+void sequenceAction(HWND wnd,App& a,int x,int y){
+    a.running=false;
+    HMENU menu=CreatePopupMenu();
+    if(!menu){a.message="Cannot open sequence menu.";return;}
+    AppendMenuA(menu,MF_STRING,1,"Inspect sequence");
+    if(a.session.sequence()){
+        AppendMenuA(menu,MF_STRING,2,"Clear sequence (keep specimen/history)");
+    }else{
+        AppendMenuA(menu,MF_STRING,3,"Author short card sequence (40/50 cells; 8 turns each)");
+        AppendMenuA(menu,MF_STRING,4,"Author extended card sequence (80/100 cells; 20 turns each)");
+    }
+    POINT pt{x,y};ClientToScreen(wnd,&pt);
+    auto cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,wnd,nullptr);
+    DestroyMenu(menu);if(!cmd)return;
+    if(cmd==2){a.session.pauseSequence();a.session.clearSequence();a.message="Sequence cleared; existing specimen/history retained.";return;}
+    if(cmd==3||cmd==4){
+        Mode prep=Mode::ReferenceEtch,coat=Mode::ReferenceDeposit;
+        if(auto t=examples::experimentTemplate(a.session.lab().reference())){
+            auto choice=a.cardPlan.resolve(*t);prep=choice.preparation;coat=choice.coating;
+        }
+        if(!sequencePreparation(prep)||!sequenceCoating(coat)){
+            a.message="Card choice not supported by the current two-stage controller; choose a simple preparation/film pair.";return;
+        }
+        const bool extended=cmd==4;
+        SequencePlan plan{{prep,70,extended?80u:40u,extended?20u:8u},
+                          {coat,70,extended?100u:50u,extended?20u:8u}};
+        auto description=std::string("Author explicitly bounded virtual grid sequence: ")+shortName(prep)+" -> "+shortName(coat)+
+            ". Goals are fictional accepted-cell counts, not real equipment settings. Run/Step advances actual state; blocked stages stop. Continue?";
+        if(MessageBoxA(wnd,description.c_str(),"Author virtual sequence",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK)return;
+        if(!a.session.authorSequence(plan)){a.message="Fresh compatible specimen required; existing state retained.";return;}
+    }
+    const auto info=a.session.sequenceText();
+    MessageBoxA(wnd,info.c_str(),"Virtual sequence",MB_OK|MB_ICONINFORMATION);
+    a.message=info;
 }
 void coatingObservationAction(HWND wnd,App& a){
     a.running=false;
@@ -546,15 +607,15 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
           render(mem,*a,ww,hh);BitBlt(dc,0,0,ww,hh,mem,0,0,SRCCOPY);SelectObject(mem,old);DeleteObject(bitmap);DeleteDC(mem);}
         EndPaint(wnd,&ps);return 0;}
     case WM_TIMER:if(a->running){a->advance();InvalidateRect(wnd,nullptr,FALSE);}return 0;
-    case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE){a->running=false;InvalidateRect(wnd,nullptr,FALSE);}return 0;
+    case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE){a->running=false;if(a->session.sequence())a->session.pauseSequence();InvalidateRect(wnd,nullptr,FALSE);}return 0;
     case WM_KEYDOWN:
         if(p&(1LL<<30))return 0;
         if(w==VK_SPACE)a->apply(Action::Run);else if(w=='N')a->apply(Action::Step);else if(w=='R')a->apply(Action::Reset);
-        else if(w==VK_ESCAPE){a->running=false;a->message="Paused.";}else return DefWindowProcW(wnd,msg,w,p);
+        else if(w==VK_ESCAPE){a->running=false;if(a->session.sequence())a->session.pauseSequence();a->message="Paused.";}else return DefWindowProcW(wnd,msg,w,p);
         InvalidateRect(wnd,nullptr,FALSE);return 0;
     case WM_LBUTTONDOWN:{
         int x=GET_X_LPARAM(p),y=GET_Y_LPARAM(p);RECT r{};GetClientRect(wnd,&r);auto l=layout(*a,width(r),height(r));
-        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
+        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
             const auto layouts=processes::referenceLayouts(a->session.lab().reference());
             const auto* chosen=findLayout(layouts,layoutKind(b.action));
             if(!chosen)a->message="Layout unavailable for this reference; windows retained.";

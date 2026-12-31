@@ -27,7 +27,38 @@ void wafer(const Session& s){
     for(auto col:s.fieldColumns())std::cout<<" "<<col[0]<<"/"<<col[1]<<"/"<<col[2];
     std::cout<<'\n';
 }
-void choose(Session& s,Mode m){if(!s.select(m))throw std::runtime_error("Finish pending ALD cycle or reset deep etch; NanoCVD/beam require an unmodified compatible trial");}
+Mode sequenceMode(const std::string& name){
+    if(name=="etch")return Mode::ReferenceEtch;
+    if(name=="icp")return Mode::CobraICP;
+    if(name=="rie")return Mode::CapacitiveRIE;
+    if(name=="pe")return Mode::CapacitivePE;
+    if(name=="ordinary")return Mode::PolishOrdinary;
+    if(name=="ppde")return Mode::PolishSelective;
+    if(name=="deposit")return Mode::ReferenceDeposit;
+    if(name=="pecvd")return Mode::PECVD;
+    if(name=="icpcvd")return Mode::ICPCVD;
+    throw std::runtime_error("unsupported virtual sequence mode");
+}
+void sequenceAction(Session& s,std::istream& in){
+    std::string action,extra;in>>action;
+    if(action=="define"){
+        SequencePlan p;
+        for(auto* stage:{&p.preparation,&p.coating}){
+            std::string mode;
+            if(!(in>>mode>>stage->source>>stage->goal>>stage->turnLimit))throw std::runtime_error("define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS");
+            stage->mode=sequenceMode(mode);
+        }
+        if((in>>extra)||!s.authorSequence(p))throw std::runtime_error("fresh compatible specimen and valid virtual stage choices required");
+    }else{
+        if(in>>extra)throw std::runtime_error("sequence action takes no additional arguments");
+        if(action=="resume"){if(!s.resumeSequence())throw std::runtime_error("sequence is absent, blocked or complete");}
+        else if(action=="pause"){if(!s.pauseSequence())throw std::runtime_error("no sequence");}
+        else if(action=="clear"){if(!s.clearSequence())throw std::runtime_error("pause first; clear retains current specimen/history");}
+        else if(!action.empty()&&action!="status")throw std::runtime_error("sequence define|status|resume|pause|clear");
+    }
+    std::cout<<s.sequenceText()<<'\n';
+}
+void choose(Session& s,Mode m){if(!s.select(m))throw std::runtime_error("Clear the authored sequence, finish pending ALD cycle or reset incompatible trial");}
 void workflow(const Session& s){
     if(!s.afterEtch()){std::cout<<"No immutable after-etch checkpoint. Use checkpoint after etching.\n";return;}
     std::cout<<"After-etch checkpoint step "<<s.afterEtch()->tick()<<" | grid cells and orthogonal face incidences (not thickness)\n";
@@ -35,7 +66,7 @@ void workflow(const Session& s){
         for(unsigned detail=0;detail<workflowDetailCount;++detail)std::cout<<workflowLine(r,detail)<<'\n';
     }
 }
-void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto c=s.effectiveControls();auto x=l.ledger();auto p=s.profile();
+void status(const Session& s){if(s.sequence())std::cout<<s.sequenceText()<<'\n';const auto& l=s.lab();auto d=l.diagnostics();auto c=s.effectiveControls();auto x=l.ledger();auto p=s.profile();
  std::cout<<l.reference().specimen<<" | "<<shortName(s.mode())<<" | step "<<l.tick()
     <<" | source/bias/spread "<<c.source<<'/'<<c.bias<<'/'<<c.spread<<" | direct "<<p.directFraction
     <<" | remaining etch/film "<<l.etchRemaining()<<'/'<<l.filmRemaining()<<" | etched "<<x.acceptedEtch<<" | film added "<<x.acceptedFilm
@@ -75,14 +106,15 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
 int main(){
     Session s;CardPlan plan;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
         try{
             if(cmd=="quit")break;
-            if(cmd=="run"){unsigned n;if(!(in>>n)||n>1000)throw std::runtime_error("enter 0..1000 steps");for(unsigned i=0;i<n;i++)s.step();}
+            if(cmd=="run"){unsigned n;if(!(in>>n)||n>1000)throw std::runtime_error("enter 0..1000 steps");for(unsigned i=0;i<n;i++){if(s.sequence()&&s.sequenceProgress().state!=SequenceState::Ready)break;s.step();}}
             else if(cmd=="step")s.step();
+            else if(cmd=="sequence")sequenceAction(s,in);
             else if(cmd=="wafer")wafer(s);
             else if(cmd=="checkpoint"){if(!s.captureAfterEtch())throw std::runtime_error("checkpoint needs etch-only history and can be captured once; reset to replace");}
             else if(cmd=="regions"){
