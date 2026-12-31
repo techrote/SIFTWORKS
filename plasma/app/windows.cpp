@@ -10,6 +10,7 @@
 #include <windowsx.h>
 #include "app/workflow_report.hpp"
 #include "app/region_layout.hpp"
+#include "app/readout_cache.hpp"
 #include "app/experiment_card.hpp"
 #include "app/coating_observation.hpp"
 #include "app/activity_chronicle_view.hpp"
@@ -37,6 +38,7 @@ WorkflowLayout layoutKind(Action a){return static_cast<WorkflowLayout>(static_ca
 bool sampleAction(Action a){return a>=Action::InP&&a<=Action::BeamSample;}
 struct App {
     Session session;
+    mutable ReadoutCache readouts;
     CardPlan cardPlan;
     bool running=false, editMask=false,damageOverlay=true,editRegions=false,compareEtched=true;
     int dragging=-1, mouseX=-1,mouseY=-1;
@@ -346,7 +348,8 @@ void render(HDC dc,const App& a,int w,int h){
     SelectObject(dc,normal);
     const auto& lab=a.session.lab();const auto mode=a.session.mode();const auto c=a.session.effectiveControls();
     lineText(dc,box(20,41,w-40,22),"Qualitative virtual model | normalized, NOT real equipment settings | "+lab.reference().specimen,muted);
-    const auto availableLayouts=processes::referenceLayouts(lab.reference());
+    const auto& cached=a.readouts.live(a.session);
+    const auto& availableLayouts=cached.layouts;
     for(auto b:l.btn){
         const auto* choice=layoutAction(b.action)?findLayout(availableLayouts,layoutKind(b.action)):nullptr;
         bool on=(choice&&sameWindows(a.session.regions(),choice->windows))||(b.action==Action::FieldOff&&!a.session.field())||(a.session.field()&&b.action>=Action::FieldDome&&b.action<=Action::FieldSpot&&static_cast<unsigned>(b.action)-static_cast<unsigned>(Action::FieldDome)==static_cast<unsigned>(a.session.field()->spec.family))||(b.action==Action::Run&&a.running)||(modeAction(b.action)&&selectedMode(b.action)==mode)||(b.action==Action::Regions&&a.editRegions)||(b.action==Action::Checkpoint&&a.session.afterEtch())||(b.action==Action::EditMask&&a.editMask)||(b.action==Action::DamageOverlay&&a.damageOverlay&&!lab.reference().damage.empty());
@@ -387,10 +390,10 @@ void render(HDC dc,const App& a,int w,int h){
         }
     }legend(dc,l.original,reference,a.damageOverlay);legend(dc,l.current,lab.section(),a.damageOverlay);chamber(dc,l.chamber,a.session);
     auto r=l.readouts;bordered(dc,r,panel);
-    auto ld=lab.ledger();auto d=lab.diagnostics();
+    const auto& ld=lab.ledger();const auto& d=cached.diagnostics;
     lineText(dc,box(r.left+12,r.top+3,width(r)-24,24),
       std::string(shortName(mode))+" | stock left: etch "+std::to_string(lab.etchRemaining())+"    film "+std::to_string(lab.filmRemaining())+
-      "    | ledger "+(lab.balanced()?std::string("BALANCED"):std::string("ERROR")),ink);
+      "    | ledger "+(cached.balanced?std::string("BALANCED"):std::string("ERROR")),ink);
     lineText(dc,box(r.left+12,r.top+27,width(r)-24,21),
       "Accepted cells: removed "+std::to_string(ld.acceptedEtch)+"    deposited "+std::to_string(ld.acceptedFilm)+
       "    | escaped "+std::to_string(ld.escaped)+"    blocked "+std::to_string(ld.blocked)+"    rejected "+std::to_string(ld.rejected),ink);
@@ -415,7 +418,7 @@ void render(HDC dc,const App& a,int w,int h){
     lineText(dc,box(r.left+12,r.top+76,width(r)-24,22),info,accent);
     if(cp){
         int y=r.top+98;
-        for(const auto& m:a.session.workflow()){
+        for(const auto& m:a.readouts.workflow(a.session)){
             lineText(dc,box(r.left+12,y,width(r)-24,22),workflowLine(m,a.detail),ink);y+=24;
         }
     }

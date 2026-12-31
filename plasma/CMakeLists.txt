@@ -130,3 +130,9 @@ add_test(NAME siftworks-plasma-authoring COMMAND siftworks-plasma-authoring-chec
 add_executable(siftworks-plasma-sequence-finite-stock-qa qa/sequence_finite_stock_qa.cpp)
 target_link_libraries(siftworks-plasma-sequence-finite-stock-qa PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-sequence-finite-stock COMMAND siftworks-plasma-sequence-finite-stock-qa)
+
+# Display-only canonical readout caching: compare exact independent calculations
+# and persisted bytes across edits; the test reports only host readout timings.
+add_executable(siftworks-plasma-readout-cache-check host/readout_cache_witness.cpp)
+target_link_libraries(siftworks-plasma-readout-cache-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-readout-cache COMMAND siftworks-plasma-readout-cache-check)
