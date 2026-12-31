@@ -65,3 +65,7 @@ add_test(NAME siftworks-plasma-surface-nano-competition COMMAND siftworks-plasma
 add_executable(siftworks-plasma-nano-session-check host/nano_session_witness.cpp)
 target_link_libraries(siftworks-plasma-nano-session-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-nano-session COMMAND siftworks-plasma-nano-session-check)
+
+add_executable(siftworks-plasma-beam-sparse-qa qa/beam_sparse_donor.cpp)
+target_link_libraries(siftworks-plasma-beam-sparse-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-beam-sparse-qa COMMAND siftworks-plasma-beam-sparse-qa)
