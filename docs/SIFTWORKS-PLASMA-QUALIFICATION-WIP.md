@@ -215,3 +215,21 @@ python3 plasma/qa/experiment_card_cli_qa.py /tmp/sift-card-console
 ```
 
 Next independent QA: when the read-only coating-only observation is surfaced in native app/console, verify pending versus committed cycle history and reopened editable regions using actual user-visible entry points, without re-running this completed advisory mixed-history fixture.
+
+### 2026-12-31 08:34 — independent native coating observation CLI QA
+
+Exact draft #1 `045ef09796ff558e78831d0842b719e61f9b8d48`, staged parent tree `6eac9d7d6667083d0eda3310b1717b92973cc73a` independently verified. QA-only new `plasma/qa/coating_observation_cli_qa.py`. Native GCC C++20 console built directly from the matching source. No app/model/process changes, no physical recipe or hardware claims.
+
+**PASS: eight virtual state arms, three explicit inapplicable controls and one malformed-command refusal; 24,577 assertions including per-cell conservation checks.** Independent decoded save histories and grid-face counting use the earlier black-box workflow oracle's file parser and top-connected-empty flood fill, not the production coating readout.
+
+- Fresh, pending, zero-emission, ray-only, cycle-only with changed selection, and mixed states each use custom gapped windows. The actual history counts (ray/cycle/accepted film cells) are 0/0/0, 0/0/0, 0/0/0, 1/0/71, 0/1/130 and 1/1/201 respectively. Actual committed history and current selection remain separate. Pending next phase correctly not credited, even after exact reopen.
+- Matched virtual opened/sealed specimens each retain 192 film cells and two completed cycles, yet only opened specimen reports 1/1 substrate face coverage. Independent original-top-connected face census matches every displayed region and film count; gapped windows not silently overwritten, complete byte-identical saves before/after observation and after reopen for all eight cases.
+- Etch history, unsupported reference and retained after-etch checkpoint explicitly refuse coverage. Extra command argument refuses. All four refusals preserve exact saved bytes.
+- Ordinary Windows modal interaction remains untested (shared foreground not taken). This exercises the actual native console, whose display helper is also bound in Windows, not a Windows interaction claim.
+
+Reproduce from repository root:
+```sh
+g++ -std=c++20 -O2 -I plasma plasma/app/console.cpp plasma/model/lab.cpp plasma/processes/*.cpp plasma/examples/*.cpp -o /tmp/sift-coating-console
+python3 plasma/qa/coating_observation_cli_qa.py /tmp/sift-coating-console
+```
+Next QA: independently qualify canonical activity chronology when bound into console/app (new process-only chronicle at `045ef09`); verify actual committed versus pending classification and preservation through save/reopen. Do not repeat these eight coating controls absent a change.
