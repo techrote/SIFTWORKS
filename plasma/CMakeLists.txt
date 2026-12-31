@@ -121,3 +121,12 @@ add_test(NAME siftworks-plasma-activity-ui COMMAND siftworks-plasma-activity-ui-
 add_executable(siftworks-plasma-sequence-check host/sequence_session_witness.cpp)
 target_link_libraries(siftworks-plasma-sequence-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-sequence-session COMMAND siftworks-plasma-sequence-check)
+
+# Authoring editor uses canonical Session; independent boundary witness is
+# separately owned by QA and registered here alongside the editor checks.
+add_executable(siftworks-plasma-authoring-check host/virtual_authoring_witness.cpp)
+target_link_libraries(siftworks-plasma-authoring-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-authoring COMMAND siftworks-plasma-authoring-check)
+add_executable(siftworks-plasma-sequence-finite-stock-qa qa/sequence_finite_stock_qa.cpp)
+target_link_libraries(siftworks-plasma-sequence-finite-stock-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-sequence-finite-stock COMMAND siftworks-plasma-sequence-finite-stock-qa)

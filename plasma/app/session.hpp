@@ -12,6 +12,7 @@
 #include "app/field_setup.hpp"
 #include "examples/nanogrowth_fixture.hpp"
 #include "examples/beam_fixture.hpp"
+#include "examples/layer_gallery.hpp"
 #include "processes/beam_exchange.hpp"
 #include "processes/workflow_readout.hpp"
 #include <iomanip>
@@ -489,6 +490,20 @@ public:
         if(nanoSample){mode_=Mode::NanoCVD;nano_=rebuildNano();}
         else if(mode_==Mode::NanoCVD)mode_=Mode::ReferenceDeposit;
         resetCursor();rebuildFieldColumns();sync();
+    }
+    // Explicitly start a fresh, authored toy drawing. A worked trial needs
+    // an explicit replacement decision; active programs and pending surface
+    // transactions must be resolved first. Construct before committing.
+    bool authorGallery(const examples::GalleryDrawing& drawing, bool replaceWorkedTrial=false){
+        if(sequence_||surface_||((lab_.tick()||afterEtch_)&&!replaceWorkedTrial)||
+           !examples::validGalleryBay(drawing.left)||!examples::validGalleryBay(drawing.right))return false;
+        Session next;
+        next.lab_=Lab(examples::layerGallery(drawing));
+        next.mode_=Mode::ReferenceEtch;
+        if(!next.setRegions(examples::galleryWindows()))throw std::logic_error("invalid gallery regions");
+        next.sync();
+        *this=std::move(next);
+        return true;
     }
     bool canEditMask()const{
         const auto& r=lab_.reference();

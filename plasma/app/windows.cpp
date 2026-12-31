@@ -14,7 +14,9 @@
 #include "app/coating_observation.hpp"
 #include "app/activity_chronicle_view.hpp"
 #include "app/endpoint_compare_view.hpp"
+#include "app/virtual_authoring.hpp"
 #include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -27,7 +29,7 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery };
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool layoutAction(Action a){return a>=Action::LayoutWhole&&a<=Action::LayoutBands;}
@@ -145,7 +147,7 @@ Layout layout(const App& a,int w,int h){
     x=20;y=100;add(117,Action::RefEtch,"Reference etch");add(133,Action::ICP,"Cobra ICP-RIE");
     add(123,Action::RIE,"Capacitive RIE");add(122,Action::PE,"Capacitive PE");add(112,Action::Film,"Reference film");add(116,Action::PolishOrd,"Ordinary SiC");add(128,Action::PolishSel,"Selective PPDE");add(102,Action::Endpoint,"+300 cells");add(96,Action::DamageOverlay,a.damageOverlay?"Damage on":"Damage off");
     x=20;y=132;add(110,Action::Trench,"Si trenches");add(110,Action::SealedTrench,"Si sealed");x+=16;add(128,Action::DRIE,"Cyclic DRIE");add(154,Action::Unprotected,"Unprotected etch");add(122,Action::Smooth,"Straight-ray");add(90,Action::Coating,"Coating");add(74,Action::PECVD,"PECVD");add(77,Action::ICPCVD,"ICPCVD");add(66,Action::ALD,"ALD");
-    x=20;y=164;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");add(125,Action::BeamSample,"Beam terrace");add(95,Action::IBE,"IBE removal");add(95,Action::IBD,"IBD transfer");add(142,Action::Sequence,"Virtual sequence");
+    x=20;y=164;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");add(125,Action::BeamSample,"Beam terrace");add(95,Action::IBE,"IBE removal");add(95,Action::IBD,"IBD transfer");add(142,Action::Sequence,"Virtual sequence");add(106,Action::Gallery,"Layer gallery");
     x=20;y=196;add(72,Action::FieldOff,"Field off");add(60,Action::FieldDome,"Dome");add(60,Action::FieldPlate,"Plate");add(60,Action::FieldCloud,"Cloud");add(55,Action::FieldSpot,"Spot");add(118,Action::Checkpoint,"Freeze after etch");add(98,Action::Regions,"Edit regions");add(102,Action::Compare,a.compareEtched?"Show original":"Show etched");
     add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");
     x=20;y=228;add(124,Action::LayoutWhole,"Use whole");add(126,Action::LayoutThirds,"Use thirds");add(142,Action::LayoutBands,"Use visible bands");add(138,Action::ExperimentCard,"Experiment card");add(166,Action::CoatingObservation,"Coating observation");add(142,Action::ActivityChronicle,"Activity chronicle");add(130,Action::CompareSaves,"Compare saves");
@@ -459,42 +461,179 @@ void experimentAction(HWND wnd,App& a,int x,int y){
     MessageBoxA(wnd,info.c_str(),"Virtual experiment card - advisory only",MB_OK|MB_ICONINFORMATION);
     a.message="Experiment card inspected; no simulation or measurement changes.";
 }
-// Author via the existing advisory card's chosen virtual modes and explicitly
-// bounded tutorial goals. CLI supports arbitrary valid cell goals/turn limits.
+// One standard modal editor for the two distinct authoring transactions.
+// Draft values live here, not in App or Session. Cancel destroys them.
+struct AuthoringDialog {
+    bool gallery=false;
+    SequencePlan plan{};
+    examples::GalleryDrawing drawing{};
+    HWND modes[2]{}, values[2][3]{}, opens[2]{};
+    static constexpr Mode prepModes[]={Mode::ReferenceEtch,Mode::CobraICP,Mode::CapacitiveRIE,
+        Mode::CapacitivePE,Mode::PolishOrdinary,Mode::PolishSelective};
+    static constexpr Mode coatModes[]={Mode::ReferenceDeposit,Mode::PECVD,Mode::ICPCVD};
+};
+HWND authorControl(HWND wnd,const char* cls,const char* text,DWORD style,int x,int y,int w,int h,int id=0){
+    RECT r{x,y,x+w,y+h};MapDialogRect(wnd,&r);
+    const auto ex=std::string_view(cls)=="EDIT"?WS_EX_CLIENTEDGE:0;
+    auto c=CreateWindowExA(ex,cls,text,WS_CHILD|WS_VISIBLE|style,r.left,r.top,
+        width(r),height(r),wnd,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
+    if(c)SendMessageW(c,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);
+    return c;
+}
+std::string authorText(HWND ctrl){
+    int n=GetWindowTextLengthA(ctrl);
+    if(n<1||n>64)return {};
+    char buffer[65]{};
+    GetWindowTextA(ctrl,buffer,65);
+    return buffer;
+}
+INT_PTR CALLBACK authorProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
+    auto* d=reinterpret_cast<AuthoringDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
+    if(msg==WM_INITDIALOG){
+        d=reinterpret_cast<AuthoringDialog*>(lp);
+        SetWindowLongPtrW(wnd,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
+        SetWindowTextA(wnd,d->gallery?"Author virtual layer gallery":"Author two-stage virtual sequence");
+        auto label=[&](const char* t,int x,int y,int w){return authorControl(wnd,"STATIC",t,SS_LEFT,x,y,w,12);};
+        label(d->gallery?"Edit the two drawing bays. All distances are arbitrary grid cells.":"Choose modes and independent limits for each virtual stage.",10,8,340);
+        label(d->gallery?"Bay":"Stage",10,28,50);
+        if(!d->gallery)label("Virtual mode",66,28,126);
+        label(d->gallery?"Half width":"Source %",198,28,48);
+        label(d->gallery?"Shallow":"Goal cells",251,28,48);
+        label(d->gallery?"Extra":"Max turns",304,28,50);
+        for(int row=0;row<2;++row){
+            int y=43+row*29;
+            label(d->gallery?(row?"Right":"Left"):(row?"Coating":"Preparation"),10,y+4,55);
+            unsigned numbers[3]{};
+            if(d->gallery){
+                const auto& bay=row?d->drawing.right:d->drawing.left;
+                numbers[0]=bay.halfWidth;numbers[1]=bay.shallow;numbers[2]=bay.extra;
+                d->opens[row]=authorControl(wnd,"BUTTON","Cap open",BS_AUTOCHECKBOX|WS_TABSTOP,73,y,110,16,110+row);
+                SendMessageW(d->opens[row],BM_SETCHECK,bay.open?BST_CHECKED:BST_UNCHECKED,0);
+            }else{
+                const auto& stage=row?d->plan.coating:d->plan.preparation;
+                numbers[0]=stage.source;numbers[1]=stage.goal;numbers[2]=stage.turnLimit;
+                d->modes[row]=authorControl(wnd,"COMBOBOX","",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,66,y,127,96,110+row);
+                auto add=[&](Mode m){
+                    const auto idx=SendMessageA(d->modes[row],CB_ADDSTRING,0,reinterpret_cast<LPARAM>(shortName(m)));
+                    if(idx>=0){
+                        SendMessageW(d->modes[row],CB_SETITEMDATA,idx,static_cast<LPARAM>(id(m)));
+                        if(m==stage.mode)SendMessageW(d->modes[row],CB_SETCURSEL,idx,0);
+                    }
+                };
+                if(row)for(auto m:AuthoringDialog::coatModes)add(m);
+                else for(auto m:AuthoringDialog::prepModes)add(m);
+            }
+            for(int col=0;col<3;++col)
+                d->values[row][col]=authorControl(wnd,"EDIT",std::to_string(numbers[col]).c_str(),
+                    ES_AUTOHSCROLL|WS_TABSTOP,198+col*53,y,48,17,120+row*3+col);
+        }
+        label(d->gallery?"Bounds: half width 3-9; shallow and extra depth 2-5.":"Bounds: source 0-100, accepted cells 1-10000, turns 1-1000.",10,103,345);
+        label(d->gallery?"Apply starts a fresh reference; the middle pocket stays enclosed.":"These are toy simulation limits, not real equipment settings.",10,119,345);
+        authorControl(wnd,"BUTTON",d->gallery?"Load drawing":"Author paused plan",BS_DEFPUSHBUTTON|WS_TABSTOP,194,140,91,19,IDOK);
+        authorControl(wnd,"BUTTON","Cancel",BS_PUSHBUTTON|WS_TABSTOP,292,140,63,19,IDCANCEL);
+        for(int row=0;row<2;++row){
+            if(!(d->gallery?d->opens[row]:d->modes[row])||!d->values[row][0]||!d->values[row][1]||!d->values[row][2]){
+                EndDialog(wnd,IDCANCEL);return TRUE;
+            }
+        }
+        return TRUE;
+    }
+    if(!d)return FALSE;
+    if(msg==WM_CLOSE){EndDialog(wnd,IDCANCEL);return TRUE;}
+    if(msg!=WM_COMMAND)return FALSE;
+    if(LOWORD(wp)==IDCANCEL){EndDialog(wnd,IDCANCEL);return TRUE;}
+    if(LOWORD(wp)!=IDOK)return FALSE;
+    bool valid=true;
+    if(d->gallery){
+        examples::GalleryDrawing next;
+        for(int row=0;row<2;++row){
+            auto bay=galleryRow(authorText(d->values[row][0]),authorText(d->values[row][1]),
+                authorText(d->values[row][2]),SendMessageW(d->opens[row],BM_GETCHECK,0,0)==BST_CHECKED);
+            if(!bay){valid=false;break;}
+            (row?next.right:next.left)=*bay;
+        }
+        if(valid)d->drawing=next;
+    }else{
+        SequencePlan next;
+        for(int row=0;row<2;++row){
+            const auto i=SendMessageW(d->modes[row],CB_GETCURSEL,0,0);
+            const auto m=i==CB_ERR?CB_ERR:SendMessageW(d->modes[row],CB_GETITEMDATA,i,0);
+            if(m<0||m>=modeCount){valid=false;break;}
+            auto stage=sequenceRow(static_cast<Mode>(m),row!=0,authorText(d->values[row][0]),
+                authorText(d->values[row][1]),authorText(d->values[row][2]));
+            if(!stage){valid=false;break;}
+            (row?next.coating:next.preparation)=*stage;
+        }
+        if(valid)d->plan=next;
+    }
+    if(!valid){MessageBoxA(wnd,"Enter complete whole numbers within the displayed bounds. Existing trial unchanged.",
+        "Invalid virtual authoring row",MB_OK|MB_ICONWARNING);return TRUE;}
+    EndDialog(wnd,IDOK);return TRUE;
+}
+// Standard template with empty menu/class/title, no resource file.
+struct alignas(DWORD) NativeAuthorTemplate {
+    DLGTEMPLATE dialog{}; WORD menu=0,klass=0,title=0;
+    NativeAuthorTemplate(){
+        dialog.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
+        dialog.cdit=0;dialog.cx=365;dialog.cy=169;
+    }
+};
+static_assert(offsetof(NativeAuthorTemplate,menu)==sizeof(DLGTEMPLATE));
+bool editAuthoring(HWND owner,AuthoringDialog& data){
+    NativeAuthorTemplate t;
+    return DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,owner,authorProc,
+        reinterpret_cast<LPARAM>(&data))==IDOK;
+}
+void galleryAction(HWND wnd,App& a){
+    a.running=false;a.session.pauseSequence();
+    if(a.session.sequence()||a.session.pendingSurface()){
+        a.message="Clear the authored sequence or finish the pending surface cycle before replacing a specimen.";return;
+    }
+    AuthoringDialog draft;draft.gallery=true;
+    if(!editAuthoring(wnd,draft)){a.message="Gallery authoring cancelled; specimen unchanged.";return;}
+    const bool worked=a.session.lab().tick()!=0||a.session.afterEtch();
+    if(worked&&MessageBoxA(wnd,"Replace the current worked trial with a fresh drawing? Save it first if needed.",
+        "Replace virtual trial",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK){a.message="Gallery replacement cancelled.";return;}
+    try{
+        if(!a.session.authorGallery(draft.drawing,worked)){a.message="Gallery refused; specimen unchanged.";return;}
+        a.cardPlan.clear();a.editMask=false;a.editRegions=false;a.damageOverlay=true;
+        a.message="Edited layer gallery loaded, with three measurement windows. Start a virtual sequence or step manually.";
+    }catch(const std::exception& e){a.message=e.what();}
+}
 void sequenceAction(HWND wnd,App& a,int x,int y){
-    a.running=false;
+    a.running=false;a.session.pauseSequence();
     HMENU menu=CreatePopupMenu();
     if(!menu){a.message="Cannot open sequence menu.";return;}
     AppendMenuA(menu,MF_STRING,1,"Inspect sequence");
-    if(a.session.sequence()){
-        AppendMenuA(menu,MF_STRING,2,"Clear sequence (keep specimen/history)");
-    }else{
-        AppendMenuA(menu,MF_STRING,3,"Author short card sequence (40/50 cells; 8 turns each)");
-        AppendMenuA(menu,MF_STRING,4,"Author extended card sequence (80/100 cells; 20 turns each)");
-    }
+    if(a.session.sequence())AppendMenuA(menu,MF_STRING,2,"Clear sequence (keep specimen/history)");
+    else AppendMenuA(menu,MF_STRING,3,"Edit and author two-stage sequence...");
     POINT pt{x,y};ClientToScreen(wnd,&pt);
     auto cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,wnd,nullptr);
     DestroyMenu(menu);if(!cmd)return;
-    if(cmd==2){a.session.pauseSequence();a.session.clearSequence();a.message="Sequence cleared; existing specimen/history retained.";return;}
-    if(cmd==3||cmd==4){
+    if(cmd==2){
+        a.session.clearSequence();a.message="Sequence cleared; existing specimen/history retained.";return;
+    }
+    if(cmd==3){
         Mode prep=Mode::ReferenceEtch,coat=Mode::ReferenceDeposit;
         if(auto t=examples::experimentTemplate(a.session.lab().reference())){
-            auto choice=a.cardPlan.resolve(*t);prep=choice.preparation;coat=choice.coating;
+            auto choice=a.cardPlan.resolve(*t);
+            if(sequencePreparation(choice.preparation))prep=choice.preparation;
+            if(sequenceCoating(choice.coating))coat=choice.coating;
         }
-        if(!sequencePreparation(prep)||!sequenceCoating(coat)){
-            a.message="Card choice not supported by the current two-stage controller; choose a simple preparation/film pair.";return;
-        }
-        const bool extended=cmd==4;
-        SequencePlan plan{{prep,70,extended?80u:40u,extended?20u:8u},
-                          {coat,70,extended?100u:50u,extended?20u:8u}};
-        auto description=std::string("Author explicitly bounded virtual grid sequence: ")+shortName(prep)+" -> "+shortName(coat)+
-            ". Goals are fictional accepted-cell counts, not real equipment settings. Run/Step advances actual state; blocked stages stop. Continue?";
-        if(MessageBoxA(wnd,description.c_str(),"Author virtual sequence",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK)return;
-        if(!a.session.authorSequence(plan)){a.message="Fresh compatible specimen required; existing state retained.";return;}
+        AuthoringDialog draft;draft.plan={{prep,70,40,8},{coat,70,50,8}};
+        if(!editAuthoring(wnd,draft)){a.message="Sequence authoring cancelled; no trial changes.";return;}
+        if(!a.session.authorSequence(draft.plan)){a.message="Fresh compatible specimen required; existing state retained.";return;}
+        a.editMask=false;a.editRegions=false;
     }
-    const auto info=a.session.sequenceText();
+    std::string info=a.session.sequenceText();
+    if(auto* p=a.session.sequence()){
+        auto line=[](const SequenceStage& st){return std::string(shortName(st.mode))+
+            " | source "+std::to_string(st.source)+" | goal "+std::to_string(st.goal)+
+            " | turns "+std::to_string(st.turnLimit);};
+        info+="\nPreparation: "+line(p->preparation)+"\nCoating: "+line(p->coating);
+    }
     MessageBoxA(wnd,info.c_str(),"Virtual sequence",MB_OK|MB_ICONINFORMATION);
-    a.message=info;
+    a.message=a.session.sequenceText();
 }
 void coatingObservationAction(HWND wnd,App& a){
     a.running=false;
@@ -615,7 +754,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
         InvalidateRect(wnd,nullptr,FALSE);return 0;
     case WM_LBUTTONDOWN:{
         int x=GET_X_LPARAM(p),y=GET_Y_LPARAM(p);RECT r{};GetClientRect(wnd,&r);auto l=layout(*a,width(r),height(r));
-        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
+        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
             const auto layouts=processes::referenceLayouts(a->session.lab().reference());
             const auto* chosen=findLayout(layouts,layoutKind(b.action));
             if(!chosen)a->message="Layout unavailable for this reference; windows retained.";
@@ -662,6 +801,52 @@ bool capture(const App& a,const char* path){
     std::ofstream f(path,std::ios::binary);f.write(reinterpret_cast<const char*>(&head),sizeof(head));
     f.write(reinterpret_cast<const char*>(&bi.bmiHeader),sizeof(BITMAPINFOHEADER));f.write(reinterpret_cast<const char*>(bits),w*h*4);
     f.close();SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);return bool(f);
+}
+// Bounded native control/layout witness. The modeless test dialogs omit
+// WS_VISIBLE and never receive human input. No foreground interaction.
+int authoringWitness(){
+    auto controlsFit=[](HWND wnd,AuthoringDialog& data){
+        RECT client{};GetClientRect(wnd,&client);
+        auto fits=[&](HWND h){
+            if(!h)return false;
+            RECT r{};if(!GetWindowRect(h,&r))return false;
+            POINT lt{r.left,r.top},rb{r.right,r.bottom};
+            if(!ScreenToClient(wnd,&lt)||!ScreenToClient(wnd,&rb))return false;
+            return lt.x>=0&&lt.y>=0&&rb.x<=client.right&&rb.y<=client.bottom&&
+                rb.x>lt.x&&rb.y>lt.y;
+        };
+        for(unsigned row=0;row<2;++row){
+            if(!fits(data.gallery?data.opens[row]:data.modes[row]))return false;
+            for(auto h:data.values[row])if(!fits(h))return false;
+        }
+        return fits(GetDlgItem(wnd,IDOK))&&fits(GetDlgItem(wnd,IDCANCEL));
+    };
+    NativeAuthorTemplate t;AuthoringDialog d;d.gallery=true;
+    auto wnd=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,nullptr,
+        authorProc,reinterpret_cast<LPARAM>(&d));
+    if(!wnd)return 51;
+    const auto galleryOK=!IsWindowVisible(wnd)&&controlsFit(wnd,d)&&authorText(d.values[0][0])=="5"&&
+        authorText(d.values[1][0])=="7"&&SendMessageW(d.opens[0],BM_GETCHECK,0,0)==BST_CHECKED;
+    DestroyWindow(wnd);if(!galleryOK)return 52;
+    d=AuthoringDialog{};d.plan={{Mode::ReferenceEtch,41,9,12},{Mode::ReferenceDeposit,63,17,13}};
+    wnd=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,nullptr,
+        authorProc,reinterpret_cast<LPARAM>(&d));
+    if(!wnd)return 53;
+    const auto sequenceOK=!IsWindowVisible(wnd)&&controlsFit(wnd,d)&&
+        SendMessageW(d.modes[0],CB_GETCOUNT,0,0)==6&&SendMessageW(d.modes[1],CB_GETCOUNT,0,0)==3&&
+        authorText(d.values[0][0])=="41"&&authorText(d.values[0][1])=="9"&&
+        authorText(d.values[1][1])=="17"&&authorText(d.values[1][2])=="13";
+    DestroyWindow(wnd);if(!sequenceOK)return 54;
+    App a;
+    examples::GalleryDrawing edited{{9,2,5,true},{3,5,2,false}};
+    if(!a.session.authorGallery(edited)||!capture(a,"plasma-edited-gallery.bmp"))return 55;
+    if(!a.session.authorSequence(d.plan))return 56;
+    a.apply(Action::Run);for(unsigned i=0;i<30&&a.running;++i)a.advance();
+    if(a.session.sequenceProgress().state!=SequenceState::Complete||
+        !a.session.afterEtch()||!capture(a,"plasma-authored-sequence.bmp"))return 57;
+    std::ofstream report("plasma-authoring-witness.txt");
+    report<<"Hidden native controls fit; six preparation modes and three coating modes; actual edited reference and completed virtual sequence GDI rendered. No foreground or human GUI interaction.\n";
+    return report?0:58;
 }
 int witness(){
     App ordinary,selective;std::ofstream report("plasma-native-witness.txt");if(!report)return 1;
@@ -776,6 +961,7 @@ int witness(){
 
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){
+    if(std::wstring(command).find(L"--authoring-witness")!=std::wstring::npos)return authoringWitness();
     if(std::wstring(command).find(L"--witness")!=std::wstring::npos)return witness();
     SetProcessDPIAware();App a;WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"SiftworksPlasmaLab";
     if(!RegisterClassW(&wc))return 1;
