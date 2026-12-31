@@ -81,3 +81,7 @@ add_test(NAME siftworks-plasma-stage-h-field-qa COMMAND siftworks-plasma-stage-h
 add_executable(siftworks-plasma-field-session-check host/field_session_witness.cpp)
 target_link_libraries(siftworks-plasma-field-session-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-field-session COMMAND siftworks-plasma-field-session-check)
+
+add_executable(siftworks-plasma-workflow-qa qa/workflow_readout_qa.cpp)
+target_link_libraries(siftworks-plasma-workflow-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-workflow-qa COMMAND siftworks-plasma-workflow-qa)
