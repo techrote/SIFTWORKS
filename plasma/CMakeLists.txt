@@ -88,3 +88,11 @@ add_test(NAME siftworks-plasma-workflow-qa COMMAND siftworks-plasma-workflow-qa)
 add_executable(siftworks-plasma-workflow-session host/workflow_session_witness.cpp)
 target_link_libraries(siftworks-plasma-workflow-session PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-workflow-session COMMAND siftworks-plasma-workflow-session)
+
+# Independent regional boundary QA and engine presentation/report witnesses.
+add_executable(siftworks-plasma-workflow-boundaries-qa qa/workflow_boundaries_qa.cpp)
+target_link_libraries(siftworks-plasma-workflow-boundaries-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-workflow-boundaries COMMAND siftworks-plasma-workflow-boundaries-qa)
+add_executable(siftworks-plasma-workflow-report-check host/workflow_report_witness.cpp)
+target_link_libraries(siftworks-plasma-workflow-report-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-workflow-report COMMAND siftworks-plasma-workflow-report-check)

@@ -8,7 +8,7 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <windowsx.h>
-#include "app/session.hpp"
+#include "app/workflow_report.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -22,7 +22,7 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport };
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool sampleAction(Action a){return a>=Action::InP&&a<=Action::BeamSample;}
@@ -30,6 +30,7 @@ struct App {
     Session session;
     bool running=false, editMask=false,damageOverlay=true,editRegions=false,compareEtched=true;
     int dragging=-1, mouseX=-1,mouseY=-1;
+    unsigned detail=0;
     std::string message="Ready. Choose virtual chamber, change controls, Run or Step.";
     void knob(int n,unsigned value){session.knob(static_cast<unsigned>(n),value);}
     void advance(){
@@ -66,6 +67,7 @@ struct App {
             if(editRegions&&session.regions().empty()){int w=session.lab().section().width;session.setRegions({{0,w/3},{w/3,2*w/3},{2*w/3,w}});}
             message=editRegions?"Click nearest boundary on the reference image to adjust region split.":"Region edit off.";break;
         case Action::Compare:compareEtched=!compareEtched;break;
+        case Action::Detail:if(session.afterEtch()){detail=(detail+1)%workflowDetailCount;message="Regional view: "+std::string(workflowDetailName(detail));}else message="Freeze after etch to inspect details.";break;
         case Action::Run:running=!running;editMask=false;editRegions=false;message=running?"Running normalized steps.":"Paused.";break;
         case Action::Step:running=false;advance();break;
         case Action::Reset:running=false;editMask=false;editRegions=false;session.reset();message="Reference restored; source stock and history reset.";break;
@@ -103,6 +105,7 @@ Layout layout(const App& a,int w,int h){
     x=20;y=138;add(110,Action::Trench,"Si trenches");add(110,Action::SealedTrench,"Si sealed");x+=16;add(128,Action::DRIE,"Cyclic DRIE");add(154,Action::Unprotected,"Unprotected etch");add(122,Action::Smooth,"Straight-ray");add(90,Action::Coating,"Coating");add(74,Action::PECVD,"PECVD");add(77,Action::ICPCVD,"ICPCVD");add(66,Action::ALD,"ALD");
     x=20;y=173;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");add(125,Action::BeamSample,"Beam terrace");add(95,Action::IBE,"IBE removal");add(95,Action::IBD,"IBD transfer");
     x=20;y=208;add(72,Action::FieldOff,"Field off");add(60,Action::FieldDome,"Dome");add(60,Action::FieldPlate,"Plate");add(60,Action::FieldCloud,"Cloud");add(55,Action::FieldSpot,"Spot");add(118,Action::Checkpoint,"Freeze after etch");add(98,Action::Regions,"Edit regions");add(102,Action::Compare,a.compareEtched?"Show original":"Show etched");
+    add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");
     const int col=(w-60)/3;
     for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),266,col-4,15);
     const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-311-(a.session.afterEtch()?210:137));
@@ -300,10 +303,9 @@ void render(HDC dc,const App& a,int w,int h){
     lineText(dc,box(20,41,w-40,22),"Qualitative virtual model | normalized, NOT real equipment settings | "+lab.reference().specimen,muted);
     for(auto b:l.btn){
         bool on=(b.action==Action::FieldOff&&!a.session.field())||(a.session.field()&&b.action>=Action::FieldDome&&b.action<=Action::FieldSpot&&static_cast<unsigned>(b.action)-static_cast<unsigned>(Action::FieldDome)==static_cast<unsigned>(a.session.field()->spec.family))||(b.action==Action::Run&&a.running)||(modeAction(b.action)&&selectedMode(b.action)==mode)||(b.action==Action::Regions&&a.editRegions)||(b.action==Action::Checkpoint&&a.session.afterEtch())||(b.action==Action::EditMask&&a.editMask)||(b.action==Action::DamageOverlay&&a.damageOverlay&&!lab.reference().damage.empty());
-        bool disabled=(b.action>=Action::FieldOff&&b.action<=Action::FieldSpot&&(lab.tick()!=0||(b.action!=Action::FieldOff&&!fieldMode(mode))))||(b.action==Action::EditMask&&!a.session.canEditMask())||(b.action==Action::Endpoint&&!polishMode(mode))||(b.action==Action::DamageOverlay&&lab.reference().damage.empty());
+        bool disabled=(b.action>=Action::FieldOff&&b.action<=Action::FieldSpot&&(lab.tick()!=0||(b.action!=Action::FieldOff&&!fieldMode(mode))))||(b.action==Action::EditMask&&!a.session.canEditMask())||(b.action==Action::Endpoint&&!polishMode(mode))||(b.action==Action::DamageOverlay&&lab.reference().damage.empty())||((b.action==Action::Detail||b.action==Action::ExportReport)&&!a.session.afterEtch());
         bordered(dc,b.box,on?active:panel);RECT r=b.box;r.left+=8;lineText(dc,r,b.label,disabled?muted:ink);
     }
-    if(a.session.field())lineText(dc,box(690,208,w-710,30),"Fresh trial: click disk = source; Shift+click = sink, Ctrl+click = sink off",muted);
     const unsigned val[]={c.source,deepMode(mode)?0u:polishMode(mode)?(mode==Mode::PolishSelective?a.session.knobs().bias:0u):c.bias,(polishMode(mode)||deepMode(mode))?0u:c.spread};
     const std::string names[]={named(mode)?std::string(processes::tool(processMode(mode)).driveLabel):"Source (packets)",
         beamMode(mode)?"Aim: <25 target off; <50 wall; else sample":(depositionMode(mode)||mode==Mode::NanoCVD)?"No independent bias":deepMode(mode)?"Phase-specific direction (fixed)":mode==Mode::PolishSelective?"Virtual damage preference":mode==Mode::PolishOrdinary?"No damage preference":mode==Mode::CobraICP?"Independent substrate bias":mode==Mode::CapacitiveRIE?"Coupled bias (derived)":mode==Mode::CapacitivePE?"No independent wafer bias":"Reference bias proxy",
@@ -313,7 +315,7 @@ void render(HDC dc,const App& a,int w,int h){
         lineText(dc,box(b.left,b.top-21,width(b),20),names[i]+((deepMode(mode)&&i>0)||(i==2&&polishMode(mode))?std::string{}:"  "+std::to_string(val[i])+"%"),disabled?muted:ink);
         bordered(dc,b,bg);if(val[i])fill(dc,box(b.left+2,b.top+2,(width(b)-4)*static_cast<int>(val[i])/100,height(b)-4),disabled?edge:accent);
     }
-    lineText(dc,box(20,283,w-40,20),a.editRegions?"REGION EDIT: click a column on the left image to move the nearest split.":a.editMask?"MASK EDIT ACTIVE: click a reference column to toggle mask row 17; new trial only.":beamMode(mode)?"Virtual beam; choose fresh terrace, compare source/target off and signed tilt.":mode==Mode::NanoCVD?"Seeded and unseeded trials; amber marks seed locations; Save to resume.":deepMode(mode)?"Source is adjustable; Save and Reset before changing deep-etch mode.":"Click/drag active bars; select a chamber or reference film without resetting the same specimen.",muted);
+    lineText(dc,box(20,283,w-40,20),a.editRegions?"REGION EDIT: click a column on the left image to move the nearest split.":a.editMask?"MASK EDIT ACTIVE: click a reference column to toggle mask row 17; new trial only.":beamMode(mode)?"Virtual beam; choose fresh terrace, compare source/target off and signed tilt.":mode==Mode::NanoCVD?"Seeded and unseeded trials; amber marks seed locations; Save to resume.":deepMode(mode)?"Source is adjustable; Save and Reset before changing deep-etch mode.":a.session.field()?(lab.tick()==0?"Fresh trial: click disk = source; Shift+click = sink; Ctrl+click = sink off.":"Toy field frozen for this trial; Reset to reposition source/sink."):"Click/drag active bars; select a chamber or reference film without resetting the same specimen.",muted);
     bordered(dc,l.original,panel);bordered(dc,l.current,panel);
     const auto* cp=a.session.afterEtch();
     const bool showEtched=cp&&a.compareEtched;
@@ -365,11 +367,7 @@ void render(HDC dc,const App& a,int w,int h){
     if(cp){
         int y=r.top+98;
         for(const auto& m:a.session.workflow()){
-            processes::MaterialInterfaces faces{};std::uint64_t removed=0;
-            for(unsigned i=0;i<material_count;++i){removed+=m.removed[i];for(unsigned d=0;d<3;++d){faces[d].coated+=m.interfaces[i][d].coated;faces[d].exposed+=m.interfaces[i][d].exposed;}}
-            std::string row="["+std::to_string(m.window.begin)+","+std::to_string(m.window.end)+") removed "+std::to_string(removed)+" | film "+std::to_string(m.newFilm)+" | inaccessible "+std::to_string(m.unreachableFilm)+" | deepest "+std::to_string(m.deepestRemovedCell)+" | coated/exposed faces (up/side/down): ";
-            for(auto v:faces)row+=std::to_string(v.coated)+"/"+std::to_string(v.exposed)+" ";
-            lineText(dc,box(r.left+12,y,width(r)-24,22),row,ink);y+=24;
+            lineText(dc,box(r.left+12,y,width(r)-24,22),workflowLine(m,a.detail),ink);y+=24;
         }
     }
     SelectObject(dc,old);DeleteObject(normal);DeleteObject(heading);
@@ -385,6 +383,19 @@ void fileAction(HWND wnd,App& a,bool save){
         else{std::ifstream f(p);bool legacy=false;auto next=Session::load(f,legacy);a.session=std::move(next);a.message=legacy?"Legacy model opened in reference mode; named tool identity not stored.":"Named-tool session restored.";}
         if(save)a.message="Session saved, including mode settings, specimen and exact history.";
     }catch(const std::exception& e){a.message=e.what();MessageBoxA(wnd,e.what(),"Snapshot failed",MB_OK|MB_ICONERROR);}
+}
+void exportReport(HWND wnd,App& a){
+    a.running=false;a.editMask=false;a.editRegions=false;
+    if(!a.session.afterEtch()){a.message="Freeze after etch before exporting a workflow report.";return;}
+    wchar_t path[MAX_PATH]=L"";
+    OPENFILENAMEW d{};d.lStructSize=sizeof(d);d.hwndOwner=wnd;d.lpstrFilter=L"Workflow report (*.csv)\0*.csv\0All files\0*.*\0";
+    d.lpstrFile=path;d.nMaxFile=MAX_PATH;d.lpstrDefExt=L"csv";d.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_OVERWRITEPROMPT;
+    if(!GetSaveFileNameW(&d))return;
+    try{
+        std::ofstream f(std::filesystem::path(path),std::ios::binary);
+        writeWorkflowReport(a.session,f);f.close();if(!f)throw std::runtime_error("workflow report write failed");
+        a.message="Workflow CSV exported (dimensionless grid cells, face incidences and stored severity).";
+    }catch(const std::exception& e){a.message=e.what();MessageBoxA(wnd,e.what(),"Report failed",MB_OK|MB_ICONERROR);}
 }
 void updateBar(HWND wnd,App& a,int x){
     RECT client{};GetClientRect(wnd,&client);auto l=layout(a,width(client),height(client));
@@ -414,7 +425,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
         InvalidateRect(wnd,nullptr,FALSE);return 0;
     case WM_LBUTTONDOWN:{
         int x=GET_X_LPARAM(p),y=GET_Y_LPARAM(p);RECT r{};GetClientRect(wnd,&r);auto l=layout(*a,width(r),height(r));
-        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(sampleAction(b.action)&&a->session.lab().tick()>0){a->running=false;if(MessageBoxW(wnd,L"Start a fresh specimen? Save the current experiment first if needed.",L"Replace trial",MB_OKCANCEL|MB_ICONQUESTION)==IDOK)a->apply(b.action);}else a->apply(b.action);break;}
+        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(sampleAction(b.action)&&a->session.lab().tick()>0){a->running=false;if(MessageBoxW(wnd,L"Start a fresh specimen? Save the current experiment first if needed.",L"Replace trial",MB_OKCANCEL|MB_ICONQUESTION)==IDOK)a->apply(b.action);}else a->apply(b.action);break;}
         if(auto f=a->session.field()){
             auto m=fieldMap(l.chamber,*f);
             if(contains(m,x,y)){
@@ -536,6 +547,15 @@ int witness(){
     std::ostringstream workflowSave;fieldSpot.session.save(workflowSave);std::istringstream workflowIn(workflowSave.str());fieldSpot.session=Session::load(workflowIn,legacy);
     std::ostringstream workflowAgain;fieldSpot.session.save(workflowAgain);if(legacy||workflowAgain.str()!=workflowSave.str())return 30;
     report<<"Native staged workflow: after-etch frozen, 3 editable regions, actual coating and exact v8 reopen.\n";
+    fieldSpot.detail=static_cast<unsigned>(Material::GaN);
+    if(!capture(fieldSpot,"plasma-workflow-material.bmp"))return 31;
+    App severity;severity.apply(Action::SiCDamaged);severity.apply(Action::PolishSel);severity.apply(Action::Endpoint);
+    severity.apply(Action::Checkpoint);severity.apply(Action::PECVD);for(int i=0;i<8;++i)severity.apply(Action::Step);
+    if(!severity.session.afterEtch()||!severity.session.lab().balanced()||!severity.session.lab().ledger().acceptedFilm)return 32;
+    severity.detail=workflowDamage;
+    if(!capture(severity,"plasma-workflow-severity.bmp"))return 33;
+    std::ofstream csv("plasma-workflow-severity.csv",std::ios::binary);writeWorkflowReport(severity.session,csv);csv.close();if(!csv)return 34;
+    report<<"Native shared material and severity regional views and report CSV rendered/exported.\n";
     return 0;
 }
 

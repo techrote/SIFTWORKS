@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "app/session.hpp"
+#include "app/workflow_report.hpp"
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -26,11 +27,7 @@ void workflow(const Session& s){
     if(!s.afterEtch()){std::cout<<"No immutable after-etch checkpoint. Use checkpoint after etching.\n";return;}
     std::cout<<"After-etch checkpoint step "<<s.afterEtch()->tick()<<" | grid cells and orthogonal face incidences (not thickness)\n";
     for(const auto& r:s.workflow()){
-        std::cout<<"["<<r.window.begin<<","<<r.window.end<<") removed by material 0..7:";
-        for(auto n:r.removed)std::cout<<" "<<n;
-        std::cout<<" | new film "<<r.newFilm<<" inaccessible "<<r.unreachableFilm<<" depth "<<r.deepestRemovedCell<<"\n";
-        for(unsigned m=0;m<material_count;++m){auto a=r.interfaces[m];if(a[0].exposed+a[1].exposed+a[2].exposed)
-            std::cout<<" material "<<m<<" coated/exposed up side down "<<a[0].coated<<"/"<<a[0].exposed<<" "<<a[1].coated<<"/"<<a[1].exposed<<" "<<a[2].coated<<"/"<<a[2].exposed<<"\n";}
+        for(unsigned detail=0;detail<workflowDetailCount;++detail)std::cout<<workflowLine(r,detail)<<'\n';
     }
 }
 void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto c=s.effectiveControls();auto x=l.ledger();auto p=s.profile();
@@ -73,7 +70,7 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
 int main(){
     Session s;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | workflow | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -89,6 +86,13 @@ int main(){
                 if(!s.setRegions(std::move(windows)))throw std::runtime_error("use 1..3 ordered nonoverlapping region intervals");
             }
             else if(cmd=="workflow")workflow(s);
+            else if(cmd=="report"){
+                std::string p;std::getline(in>>std::ws,p);if(p.empty())throw std::runtime_error("enter report path");
+                if(!s.afterEtch())throw std::runtime_error("Freeze after etch before exporting a workflow report");
+                std::ofstream f(std::filesystem::path(p),std::ios::binary);writeWorkflowReport(s,f);
+                f.close();if(!f)throw std::runtime_error("workflow report write failed");
+                std::cout<<"Exported dimensionless workflow cells and face counts.\n";
+            }
             else if(cmd=="field"){
                 std::string kind;in>>kind;
                 if(kind=="off"){if(!s.setField(std::nullopt))throw std::runtime_error("reset before changing field");}
