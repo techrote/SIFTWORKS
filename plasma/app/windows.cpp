@@ -710,13 +710,15 @@ struct PictureDialog {
     FreshPictureDraft draft;
     std::array<HWND,8> fields{};
     HWND status=nullptr;
+    HWND undo=nullptr,redo=nullptr;
     std::optional<examples::FreshPicturePreview> preview;
 };
 void updatePictureDraft(HWND wnd,PictureDialog& d){
     d.preview=d.draft.preview();
     const auto text=d.preview?std::to_string(d.preview->strokes.size())+" strokes / "+
-        std::to_string(d.preview->changedCoordinates)+" changed coordinates (draft only)":"Invalid draft.";
+        std::to_string(d.preview->changedCoordinates)+" changed / "+std::to_string(d.draft.redoCount())+" redo (draft only)":"Invalid draft.";
     SetWindowTextA(d.status,text.c_str());
+    EnableWindow(d.undo,d.draft.canUndo());EnableWindow(d.redo,d.draft.canRedo());
     InvalidateRect(wnd,nullptr,FALSE);
 }
 INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
@@ -735,10 +737,11 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         }
         d->status=authorControl(wnd,"STATIC","",SS_LEFT,10,117,345,12);
         authorControl(wnd,"STATIC","rect / ellipse / diamond; 0..7; any or ID; single / mirror",SS_LEFT,10,130,345,12);
-        authorControl(wnd,"BUTTON","Add stroke",BS_PUSHBUTTON|WS_TABSTOP,10,145,83,19,330);
-        authorControl(wnd,"BUTTON","Undo stroke",BS_PUSHBUTTON|WS_TABSTOP,100,145,83,19,331);
-        authorControl(wnd,"BUTTON","Accept fresh",BS_PUSHBUTTON|WS_TABSTOP,190,145,89,19,IDOK);
-        authorControl(wnd,"BUTTON","Cancel",BS_PUSHBUTTON|WS_TABSTOP,286,145,69,19,IDCANCEL);
+        authorControl(wnd,"BUTTON","Add stroke",BS_PUSHBUTTON|WS_TABSTOP,10,145,72,19,330);
+        d->undo=authorControl(wnd,"BUTTON","Undo",BS_PUSHBUTTON|WS_TABSTOP,87,145,57,19,331);
+        d->redo=authorControl(wnd,"BUTTON","Redo",BS_PUSHBUTTON|WS_TABSTOP,149,145,57,19,332);
+        authorControl(wnd,"BUTTON","Accept fresh",BS_PUSHBUTTON|WS_TABSTOP,211,145,83,19,IDOK);
+        authorControl(wnd,"BUTTON","Cancel",BS_PUSHBUTTON|WS_TABSTOP,299,145,56,19,IDCANCEL);
         updatePictureDraft(wnd,*d);return TRUE;
     }
     if(!d)return FALSE;
@@ -770,6 +773,7 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         updatePictureDraft(wnd,*d);return TRUE;
     }
     case 331:d->draft.undo();updatePictureDraft(wnd,*d);return TRUE;
+    case 332:d->draft.redo();updatePictureDraft(wnd,*d);return TRUE;
     case IDOK:
         if(!d->preview||!d->preview->changedCoordinates){SetWindowTextA(d->status,"No net edits to accept.");return TRUE;}
         if(MessageBoxA(wnd,"Accept this drawing as a fresh toy picture? Default session state and thirds replace the current unworked setup.",

@@ -108,7 +108,7 @@ void status(const Session& s){if(s.sequence())std::cout<<s.sequenceText()<<'\n';
 int main(){
     Session s;CardPlan plan;std::optional<FreshPictureDraft> picture;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | picture begin|add SHAPE X Y W H COLOUR MATCH single|mirror|undo|preview|accept FRESH|cancel | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | picture begin|add SHAPE X Y W H COLOUR MATCH single|mirror|undo|redo|preview|accept FRESH|cancel | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -194,12 +194,13 @@ int main(){
                         picture=FreshPictureDraft::begin(s);if(!picture)throw std::runtime_error("Fresh undamaged tick-zero picture required.");
                     }else if(action=="cancel"){picture.reset();std::cout<<"Picture draft cancelled.\n";}
                     else if(action=="undo"){if(!picture||!picture->undo())throw std::runtime_error("No picture stroke to undo.");}
+                    else if(action=="redo"){if(!picture||!picture->redo())throw std::runtime_error("No picture stroke to redo.");}
                     else if(action=="preview"){
                         if(!picture)throw std::runtime_error("No picture draft.");
                         auto preview=picture->preview();if(!preview)throw std::runtime_error("Invalid picture draft.");
                         section(preview->picture);
-                        std::cout<<"Draft only; "<<preview->changedCoordinates<<" changed picture coordinates; "<<preview->strokes.size()<<" strokes.\n";
-                    }else throw std::runtime_error("picture begin|add|undo|preview|accept FRESH|cancel");
+                        std::cout<<"Draft only; "<<preview->changedCoordinates<<" changed picture coordinates; "<<preview->strokes.size()<<" strokes; "<<picture->redoCount()<<" redo available.\n";
+                    }else throw std::runtime_error("picture begin|add|undo|redo|preview|accept FRESH|cancel");
                 }
             }
             else if(cmd=="pair-picture"){

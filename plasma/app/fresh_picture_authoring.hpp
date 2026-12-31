@@ -31,6 +31,7 @@ class FreshPictureDraft {
     Section source_;
     std::string snapshot_;
     std::vector<examples::PictureStroke> strokes_;
+    std::vector<examples::PictureStroke> redo_;
 public:
     static std::optional<FreshPictureDraft> begin(const Session& session){
         if(session.sequence()||session.pendingSurface()||session.lab().tick()||session.afterEtch()||
@@ -41,9 +42,19 @@ public:
     const auto& strokes()const{return strokes_;}
     bool add(examples::PictureStroke r){
         if(strokes_.size()>=examples::maxPictureStrokes||!examples::validPictureStroke(source_,r))return false;
-        strokes_.push_back(r);return true;
+        strokes_.push_back(r);redo_.clear();return true;
     }
-    bool undo(){if(strokes_.empty())return false;strokes_.pop_back();return true;}
+    bool canUndo()const{return !strokes_.empty();}
+    bool canRedo()const{return !redo_.empty();}
+    std::size_t redoCount()const{return redo_.size();}
+    bool undo(){
+        if(!canUndo())return false;
+        redo_.push_back(strokes_.back());strokes_.pop_back();return true;
+    }
+    bool redo(){
+        if(!canRedo()||strokes_.size()>=examples::maxPictureStrokes)return false;
+        strokes_.push_back(redo_.back());redo_.pop_back();return true;
+    }
     auto preview()const{return examples::previewFreshPicture(source_,strokes_);}
     bool accept(Session& current,bool explicitlyFresh)const{
         if(!explicitlyFresh||snapshot_!=pictureSnapshot(current))return false;
