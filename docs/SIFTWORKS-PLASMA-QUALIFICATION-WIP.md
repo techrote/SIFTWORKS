@@ -145,3 +145,29 @@ add_test(NAME siftworks-plasma-workflow-boundaries COMMAND siftworks-plasma-work
 ```
 
 Next: verify field-workflow region/diagnostic export and actual normal-window interaction against the same exact native state once integrated by the engine lane, not another exhaustive replay of this witness.
+
+### 2026-12-31 05:34 — independent native console regional/field export QA (Cloud CPU)
+
+Exact draft #1 base `5450f049a2131520ceafe77fdab226496a180a01`. New standalone black-box witness `plasma/qa/workflow_cli_qa.py`; no engine, process, model, or shared CMake change. The native C++ console was compiled with installed GCC; the independent Python oracle reads the actual saved reference, after-etch and live material/severity grids and computes all region/material/severity-bin CSV values and the shared CLI display strings without importing Session, WorkflowReadout or its calculations. An independently implemented set-frontier accessibility check assigns orthogonal interface counts; expected row keys include both exact checkpoint and live ticks. All parameters, material observations, geometry and field weights are dimensionless fictional software evidence only.
+
+**66,340 checks PASS**. Actual CLI command entry, not a mock; all expected keys/values and display strings matched across three live trials:
+
+| Virtual witness | Explicit regional report rows | Whole reference rows | Accepted removed | Accepted film |
+|---|---:|---:|---:|---:|
+| Open layered specimen with virtual field | 207 | 69 | 61 | 553 |
+| Sealed matched virtual field, gapped regions | 207 | 69 | 0 | 548 |
+| Stored severity specimen, gapped regions | 309 | 103 | 300 | 514 |
+
+- Raw immutable reference independently yielded the two visible openings used by the geometry-only three-region layout `[0,30), [30,55), [55,96)`. The sealed reference had no visible vertical openings; the custom gapped layout was honored rather than silently converted into a full-width census. Missing severity explicitly remains unavailable; stored severity census and coated/exposed damage directions match the exact independent grids.
+- Actual CLI wafer output in both field-enabled trials contains the correct number of projected columns. Independent aggregation of their L/N/R counts equals displayed totals and source equals sink plus retained; projection survives exact save/reopen. Non-field severity trial explicitly reports field off.
+- Every case rejects report before freeze without creating a file; overlapping windows reject and preserve byte-identical full session and CSV. Reopened reports byte-identical. Changing to full-width layout preserves the underlying virtual model/ledger; independent full-width metrics then match. All actual tests are user-facing native console operations and independent file inspection, not Windows window interaction or a physical equipment claim.
+- The new process-level reference layout catalog is not yet bound to a native selection control; CLI entered the corresponding coordinates explicitly. No claim of preset UI qualification. Engine lane should wire the optional suggestions without overwriting custom windows, and then verify their selection/reopen in the normal UI. Existing exact GUI/CLI shared serializer receipt predates this optional layout layer and is not rerun.
+
+Reproduce from root with a native GCC C++20 console and Python 3 (no external Python libraries):
+
+```sh
+g++ -std=c++20 -O2 -I plasma plasma/app/console.cpp plasma/model/lab.cpp plasma/processes/*.cpp plasma/examples/*.cpp -o /tmp/sift-plasma-console
+python3 plasma/qa/workflow_cli_qa.py /tmp/sift-plasma-console
+```
+
+A CMake configure attempt was unavailable (CMake executable absent); direct source-built native console succeeded. No full unrelated fixture rerun, no Windows/GPU/CUA claim. Suggest optional CI registration by engine owner only where Python 3 is already available, passing the built console path; no extra toolchain dependency required for existing app users.
