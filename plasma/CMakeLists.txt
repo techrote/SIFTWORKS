@@ -102,3 +102,7 @@ add_test(NAME siftworks-plasma-workflow-report COMMAND siftworks-plasma-workflow
 add_executable(siftworks-plasma-region-ui-check host/region_layout_ui_witness.cpp)
 target_link_libraries(siftworks-plasma-region-ui-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-region-ui COMMAND siftworks-plasma-region-ui-check)
+
+add_executable(siftworks-plasma-card-ui-check host/experiment_card_ui_witness.cpp)
+target_link_libraries(siftworks-plasma-card-ui-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-card-ui COMMAND siftworks-plasma-card-ui-check)

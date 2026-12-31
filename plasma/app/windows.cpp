@@ -10,6 +10,7 @@
 #include <windowsx.h>
 #include "app/workflow_report.hpp"
 #include "app/region_layout.hpp"
+#include "app/experiment_card.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -23,7 +24,7 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard };
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool layoutAction(Action a){return a>=Action::LayoutWhole&&a<=Action::LayoutBands;}
@@ -31,6 +32,7 @@ WorkflowLayout layoutKind(Action a){return static_cast<WorkflowLayout>(static_ca
 bool sampleAction(Action a){return a>=Action::InP&&a<=Action::BeamSample;}
 struct App {
     Session session;
+    CardPlan cardPlan;
     bool running=false, editMask=false,damageOverlay=true,editRegions=false,compareEtched=true;
     int dragging=-1, mouseX=-1,mouseY=-1;
     unsigned detail=0;
@@ -52,7 +54,7 @@ struct App {
         if(sampleAction(a)){
             running=false;editMask=false;editRegions=false;
             if(session.pendingSurface()){message="Finish pending ALD cycle or Reset before replacing specimen.";return;}
-            session.sample(static_cast<Sample>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::InP)));damageOverlay=true;
+            session.sample(static_cast<Sample>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::InP)));cardPlan.clear();damageOverlay=true;
             message="Fresh specimen loaded; selected tool settings retained.";return;
         }
         if(a>=Action::FieldOff&&a<=Action::FieldSpot){
@@ -83,7 +85,7 @@ struct App {
         case Action::Detail:if(session.afterEtch()){detail=(detail+1)%workflowDetailCount;message="Regional view: "+std::string(workflowDetailName(detail));}else message="Freeze after etch to inspect details.";break;
         case Action::Run:running=!running;editMask=false;editRegions=false;message=running?"Running normalized steps.":"Paused.";break;
         case Action::Step:running=false;advance();break;
-        case Action::Reset:running=false;editMask=false;editRegions=false;session.reset();message="Reference restored; source stock and history reset.";break;
+        case Action::Reset:running=false;editMask=false;editRegions=false;session.reset();cardPlan.clear();message="Reference restored; source stock and history reset.";break;
         case Action::EditMask:running=false;editRegions=false;
             editMask=session.canEditMask()&&!editMask;message=editMask?"Mask edit: click a reference column to toggle its row-17 mask.":"Mask edit off (only fresh layered specimens).";break;
         case Action::DamageOverlay:damageOverlay=!damageOverlay;break;
@@ -119,7 +121,7 @@ Layout layout(const App& a,int w,int h){
     x=20;y=173;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");add(125,Action::BeamSample,"Beam terrace");add(95,Action::IBE,"IBE removal");add(95,Action::IBD,"IBD transfer");
     x=20;y=208;add(72,Action::FieldOff,"Field off");add(60,Action::FieldDome,"Dome");add(60,Action::FieldPlate,"Plate");add(60,Action::FieldCloud,"Cloud");add(55,Action::FieldSpot,"Spot");add(118,Action::Checkpoint,"Freeze after etch");add(98,Action::Regions,"Edit regions");add(102,Action::Compare,a.compareEtched?"Show original":"Show etched");
     add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");
-    x=20;y=243;add(124,Action::LayoutWhole,"Use whole");add(126,Action::LayoutThirds,"Use thirds");add(142,Action::LayoutBands,"Use visible bands");
+    x=20;y=243;add(124,Action::LayoutWhole,"Use whole");add(126,Action::LayoutThirds,"Use thirds");add(142,Action::LayoutBands,"Use visible bands");add(138,Action::ExperimentCard,"Experiment card");
     const int col=(w-60)/3;
     for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),301,col-4,15);
     const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-346-(a.session.afterEtch()?210:137));
@@ -322,7 +324,7 @@ void render(HDC dc,const App& a,int w,int h){
         bool disabled=(layoutAction(b.action)&&!choice)||(b.action>=Action::FieldOff&&b.action<=Action::FieldSpot&&(lab.tick()!=0||(b.action!=Action::FieldOff&&!fieldMode(mode))))||(b.action==Action::EditMask&&!a.session.canEditMask())||(b.action==Action::Endpoint&&!polishMode(mode))||(b.action==Action::DamageOverlay&&lab.reference().damage.empty())||((b.action==Action::Detail||b.action==Action::ExportReport)&&!a.session.afterEtch());
         bordered(dc,b.box,on?active:panel);RECT r=b.box;r.left+=8;lineText(dc,r,b.label,disabled?muted:ink);
     }
-    lineText(dc,box(444,243,w-464,30),"Regions: "+regionLayoutStatus(a.session,availableLayouts)+
+    lineText(dc,box(590,243,w-610,30),"Regions: "+regionLayoutStatus(a.session,availableLayouts)+
         (findLayout(availableLayouts,WorkflowLayout::TwoVisibleBands)?" | masked two-band layout available":" | visible bands unavailable"),muted);
     const unsigned val[]={c.source,deepMode(mode)?0u:polishMode(mode)?(mode==Mode::PolishSelective?a.session.knobs().bias:0u):c.bias,(polishMode(mode)||deepMode(mode))?0u:c.spread};
     const std::string names[]={named(mode)?std::string(processes::tool(processMode(mode)).driveLabel):"Source (packets)",
@@ -398,9 +400,37 @@ void fileAction(HWND wnd,App& a,bool save){
     try{
         const std::filesystem::path p(path);
         if(save){std::ofstream f(p);a.session.save(f);f.close();if(!f)throw std::runtime_error("snapshot write failed");}
-        else{std::ifstream f(p);bool legacy=false;auto next=Session::load(f,legacy);a.session=std::move(next);a.message=legacy?"Legacy model opened in reference mode; named tool identity not stored.":"Named-tool session restored.";}
+        else{std::ifstream f(p);bool legacy=false;auto next=Session::load(f,legacy);a.session=std::move(next);a.cardPlan.clear();a.message=legacy?"Legacy model opened in reference mode; named tool identity not stored.":"Named-tool session restored.";}
         if(save)a.message="Session saved, including mode settings, specimen and exact history.";
     }catch(const std::exception& e){a.message=e.what();MessageBoxA(wnd,e.what(),"Snapshot failed",MB_OK|MB_ICONERROR);}
+}
+// The popup selects only the advisory view. Actual mode/step/checkpoint remain
+// independent normal controls; no plan selection can write Session state.
+void experimentAction(HWND wnd,App& a,int x,int y){
+    a.running=false;
+    const auto t=examples::experimentTemplate(a.session.lab().reference());
+    if(t){
+        const auto c=a.cardPlan.resolve(*t);
+        HMENU menu=CreatePopupMenu(),prep=CreatePopupMenu(),coat=CreatePopupMenu();
+        for(unsigned i=0;i<t->preparationChoices.size();++i)
+            AppendMenuA(prep,MF_STRING|(t->preparationChoices[i]==c.preparation?MF_CHECKED:0),100+i,shortName(t->preparationChoices[i]));
+        for(unsigned i=0;i<t->coatingChoices.size();++i)
+            AppendMenuA(coat,MF_STRING|(t->coatingChoices[i]==c.coating?MF_CHECKED:0),200+i,shortName(t->coatingChoices[i]));
+        AppendMenuA(menu,MF_STRING,1,"Inspect card and actual history");
+        AppendMenuA(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(prep),"Plan preparation (view only)");
+        AppendMenuA(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(coat),"Plan coating (view only)");
+        AppendMenuA(menu,MF_STRING,2,"Clear view plan");
+        POINT pt{x,y};ClientToScreen(wnd,&pt);
+        const auto cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,wnd,nullptr);
+        DestroyMenu(menu);
+        if(!cmd)return;
+        if(cmd==2)a.cardPlan.clear();
+        else if(cmd>=100&&cmd<100+t->preparationChoices.size())a.cardPlan.choice=CardChoice{t->preparationChoices[cmd-100],c.coating};
+        else if(cmd>=200&&cmd<200+t->coatingChoices.size())a.cardPlan.choice=CardChoice{c.preparation,t->coatingChoices[cmd-200]};
+    }
+    const auto info=experimentCardText(a.session,a.cardPlan);
+    MessageBoxA(wnd,info.c_str(),"Virtual experiment card - advisory only",MB_OK|MB_ICONINFORMATION);
+    a.message="Experiment card inspected; no simulation or measurement changes.";
 }
 void exportReport(HWND wnd,App& a){
     a.running=false;a.editMask=false;a.editRegions=false;
@@ -443,7 +473,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
         InvalidateRect(wnd,nullptr,FALSE);return 0;
     case WM_LBUTTONDOWN:{
         int x=GET_X_LPARAM(p),y=GET_Y_LPARAM(p);RECT r{};GetClientRect(wnd,&r);auto l=layout(*a,width(r),height(r));
-        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
+        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
             const auto layouts=processes::referenceLayouts(a->session.lab().reference());
             const auto* chosen=findLayout(layouts,layoutKind(b.action));
             if(!chosen)a->message="Layout unavailable for this reference; windows retained.";

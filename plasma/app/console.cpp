@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/workflow_report.hpp"
 #include "app/region_layout.hpp"
+#include "app/experiment_card.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -69,9 +70,9 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
 }
 }
 int main(){
-    Session s;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
+    Session s;CardPlan plan;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -106,6 +107,22 @@ int main(){
                     std::cout<<"Measurement windows replaced explicitly; trial unchanged.\n";
                 }
             }
+            else if(cmd=="experiment"){
+                std::string key,extra;in>>key;
+                if(key.empty()||key=="list"){
+                    if(in>>extra)throw std::runtime_error("experiment list|plan PREP_INDEX COAT_INDEX|clear");
+                    if(auto t=examples::experimentTemplate(s.lab().reference())){
+                        for(unsigned i=0;i<t->preparationChoices.size();++i)std::cout<<"Preparation "<<i<<": "<<shortName(t->preparationChoices[i])<<'\n';
+                        for(unsigned i=0;i<t->coatingChoices.size();++i)std::cout<<"Coating "<<i<<": "<<shortName(t->coatingChoices[i])<<'\n';
+                    }
+                }else if(key=="plan"){
+                    unsigned a,b;if(!(in>>a>>b)||(in>>extra)||!plan.set(s,a,b))throw std::runtime_error("Choose applicable zero-based card indexes; current plan retained");
+                }else if(key=="clear"){
+                    if(in>>extra)throw std::runtime_error("experiment clear takes no arguments");
+                    plan.clear();
+                }else throw std::runtime_error("experiment list|plan PREP_INDEX COAT_INDEX|clear");
+                std::cout<<experimentCardText(s,plan)<<'\n';
+            }
             else if(cmd=="workflow")workflow(s);
             else if(cmd=="report"){
                 std::string p;std::getline(in>>std::ws,p);if(p.empty())throw std::runtime_error("enter report path");
@@ -138,22 +155,22 @@ int main(){
             else if(cmd=="drie")choose(s,Mode::CyclicDRIE);else if(cmd=="unprotected")choose(s,Mode::UnprotectedDRIE);else if(cmd=="smooth")choose(s,Mode::SmoothDRIE);
             else if(cmd=="pecvd")choose(s,Mode::PECVD);else if(cmd=="icpcvd")choose(s,Mode::ICPCVD);else if(cmd=="ald")choose(s,Mode::ALD);
             else if(cmd=="ibe")choose(s,Mode::BeamEtch);else if(cmd=="ibd")choose(s,Mode::BeamDeposit);
-            else if(cmd=="beam"){if(s.lab().tick()||s.pendingSurface())throw std::runtime_error("save then reset before replacing specimen");s.sample(Sample::Beam);}
+            else if(cmd=="beam"){if(s.lab().tick()||s.pendingSurface())throw std::runtime_error("save then reset before replacing specimen");s.sample(Sample::Beam);plan.clear();}
             else if(cmd=="nano")choose(s,Mode::NanoCVD);
             else if(cmd=="nano-seeded"||cmd=="nano-unseeded"){
                 if(s.lab().tick()||s.pendingSurface())throw std::runtime_error("save then reset before replacing specimen");
-                s.sample(cmd=="nano-seeded"?Sample::Nano:Sample::NanoUnseeded);
+                s.sample(cmd=="nano-seeded"?Sample::Nano:Sample::NanoUnseeded);plan.clear();
             }
-            else if(cmd=="coating"){if(s.lab().tick()||s.pendingSurface())throw std::runtime_error("save then reset before replacing specimen");s.sample(Sample::Coating);}
+            else if(cmd=="coating"){if(s.lab().tick()||s.pendingSurface())throw std::runtime_error("save then reset before replacing specimen");s.sample(Sample::Coating);plan.clear();}
             else if(cmd=="endpoint"){auto e=s.runPolishEndpoint();std::cout<<(e.reached?"Endpoint reached: ":"Endpoint not reached: ")<<e.accepted<<"/"<<e.target<<" emitted "<<e.emitted<<'\n';}
-            else if(cmd=="inp"||cmd=="mesa"||cmd=="sealed"||cmd=="sic"||cmd=="sic-clean"||cmd=="sic-sealed"||cmd=="trench"||cmd=="trench-sealed"){if(s.lab().tick()!=0||s.pendingSurface())throw std::runtime_error("save then reset before replacing specimen");s.sample(cmd=="inp"?Sample::InP:cmd=="mesa"?Sample::Mesa:cmd=="sealed"?Sample::SealedMesa:cmd=="sic"?Sample::SiCDamaged:cmd=="sic-clean"?Sample::SiCClean:cmd=="sic-sealed"?Sample::SiCSealed:cmd=="trench"?Sample::Trench:Sample::SealedTrench);}
+            else if(cmd=="inp"||cmd=="mesa"||cmd=="sealed"||cmd=="sic"||cmd=="sic-clean"||cmd=="sic-sealed"||cmd=="trench"||cmd=="trench-sealed"){if(s.lab().tick()!=0||s.pendingSurface())throw std::runtime_error("save then reset before replacing specimen");s.sample(cmd=="inp"?Sample::InP:cmd=="mesa"?Sample::Mesa:cmd=="sealed"?Sample::SealedMesa:cmd=="sic"?Sample::SiCDamaged:cmd=="sic-clean"?Sample::SiCClean:cmd=="sic-sealed"?Sample::SiCSealed:cmd=="trench"?Sample::Trench:Sample::SealedTrench);plan.clear();}
             else if(cmd=="mask"){int x;if(!(in>>x)||!s.editMaskColumn(x))throw std::runtime_error("mask edit requires fresh layered specimen and valid column");}
             else if(cmd=="source"||cmd=="bias"||cmd=="spread"){
                 unsigned n;if(!(in>>n)||n>100||!s.knob(cmd=="source"?0:cmd=="bias"?1:2,n))throw std::runtime_error("invalid normalized control or unavailable independent bias");
             }else if(cmd=="section")section(s.lab().section());else if(cmd=="reference")section(s.lab().reference());
             else if(cmd=="save"||cmd=="load"){std::string p;std::getline(in>>std::ws,p);if(p.empty())throw std::runtime_error("enter path");
-                if(cmd=="save"){std::ofstream f(p);s.save(f);}else{std::ifstream f(p);bool legacy=false;s=Session::load(f,legacy);if(legacy)std::cout<<"Legacy model opened in reference mode; tool identity not stored.\n";}}
-            else if(cmd=="reset")s.reset();
+                if(cmd=="save"){std::ofstream f(p);s.save(f);}else{std::ifstream f(p);bool legacy=false;s=Session::load(f,legacy);plan.clear();if(legacy)std::cout<<"Legacy model opened in reference mode; tool identity not stored.\n";}}
+            else if(cmd=="reset"){s.reset();plan.clear();}
             else if(!cmd.empty())std::cout<<"unknown command\n";
             status(s);
         }catch(const std::exception& e){std::cerr<<e.what()<<"\n";}
