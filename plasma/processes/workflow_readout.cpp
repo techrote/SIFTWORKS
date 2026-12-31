@@ -53,13 +53,23 @@ std::vector<WorkflowReadout> measureWorkflow(const Section& before,
     const auto accessible=openFromTop(etched);
     std::vector<WorkflowReadout> result;result.reserve(windows.size());
     for(const auto& w:windows){
-        WorkflowReadout r;r.window=w;
+        WorkflowReadout r;r.window=w;r.severity.measured=!before.damage.empty();
         for(int x=w.begin;x<w.end;++x){
             int first=-1;bool retained=false;
             for(int y=0;y<before.height;++y){
                 const auto j=std::size_t(y)*before.width+x;
                 const auto a=before.cells[j],b=etched.cells[j],c=coated.cells[j];
                 ++r.present[id(c)];
+                const unsigned severity=r.severity.measured?before.damage[j]:0;
+                const unsigned bin=severity==0?0:1+(severity-1)/85;
+                if(r.severity.measured&&substrate(a)){
+                    if(severity){
+                        ++r.severity.initialCells;r.severity.initialSum+=severity;
+                        if(a!=b){++r.severity.removedCells;r.severity.removedSum+=severity;}
+                        else {++r.severity.remainingCells;r.severity.remainingSum+=severity;}
+                    }
+                    if(a==b)++r.severity.retainedBins[bin];
+                }
                 if(substrate(a)&&first<0)first=y;
                 if(a!=b){
                     ++r.removed[id(a)];
@@ -79,6 +89,11 @@ std::vector<WorkflowReadout> measureWorkflow(const Section& before,
                     auto& count=r.interfaces[id(b)][static_cast<unsigned>(direction)];
                     ++count.exposed;
                     if(coated.cells[n]==Material::Film)++count.coated;
+                    if(r.severity.measured){
+                        auto& faces=r.severity.faceBins[bin][static_cast<unsigned>(direction)];
+                        ++faces.exposed;
+                        if(coated.cells[n]==Material::Film)++faces.coated;
+                    }
                 }
             }
             if(retained)++r.columnsWithSubstrate;

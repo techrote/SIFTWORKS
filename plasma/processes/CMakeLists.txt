@@ -57,3 +57,12 @@ add_executable(siftworks-plasma-workflow-check tests/workflow_readout_witness.cp
 target_link_libraries(siftworks-plasma-workflow-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-workflow COMMAND siftworks-plasma-workflow-check)
 set_tests_properties(siftworks-plasma-workflow PROPERTIES PASS_REGULAR_EXPRESSION "Stage H/I workflow readout PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Actual preparation -> coating checkpoints and residual severity census.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    target_sources(siftworks-plasma-processes PRIVATE ppde.cpp ../examples/sic_fixture.cpp)
+endif()
+add_executable(siftworks-plasma-sic-workflow-check tests/sic_workflow_witness.cpp)
+target_link_libraries(siftworks-plasma-sic-workflow-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-sic-workflow COMMAND siftworks-plasma-sic-workflow-check)
+set_tests_properties(siftworks-plasma-sic-workflow PROPERTIES PASS_REGULAR_EXPRESSION "SiC preparation coating workflow PASS" FAIL_REGULAR_EXPRESSION "FAIL:")

@@ -14,6 +14,17 @@ struct FaceCoverage {
 };
 enum class FaceDirection : unsigned { Up, Side, Down, Count };
 using MaterialInterfaces=std::array<FaceCoverage,static_cast<unsigned>(FaceDirection::Count)>;
+// Normalized stored severity (not calibrated depth or chemistry). 0 is clean,
+// 1..85, 86..170, 171..255 form three nonzero bins. Face counts can exceed
+// cell counts; a coated damaged face is covered, not healed.
+struct SeverityCensus {
+    bool measured=false; // false denotes absent aligned severity plane
+    std::uint64_t initialCells=0, removedCells=0, remainingCells=0;
+    std::uint64_t initialSum=0, removedSum=0, remainingSum=0;
+    std::array<std::uint64_t,4> retainedBins{};
+    std::array<MaterialInterfaces,4> faceBins{}; // by severity of retained substrate cell
+    bool operator==(const SeverityCensus&) const=default;
+};
 struct WorkflowReadout {
     FeatureWindow window;
     Counts removed{}, present{};
@@ -22,6 +33,7 @@ struct WorkflowReadout {
     // Face counted by its retained substrate column/material; the adjacent
     // Film cell can belong to a neighbouring region.
     std::array<MaterialInterfaces,material_count> interfaces{};
+    SeverityCensus severity{};
 };
 // Capture real before-etch, after-etch, after-coat checkpoints of one specimen.
 // Reject incompatible or non-monotone stages. The denominator is a retained
