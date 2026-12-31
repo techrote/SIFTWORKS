@@ -106,3 +106,8 @@ add_test(NAME siftworks-plasma-region-ui COMMAND siftworks-plasma-region-ui-chec
 add_executable(siftworks-plasma-card-ui-check host/experiment_card_ui_witness.cpp)
 target_link_libraries(siftworks-plasma-card-ui-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-card-ui COMMAND siftworks-plasma-card-ui-check)
+
+# Shared display policy: coating-only observation, no session writes.
+add_executable(siftworks-plasma-coating-ui-check host/coating_observation_ui_witness.cpp)
+target_link_libraries(siftworks-plasma-coating-ui-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-coating-ui COMMAND siftworks-plasma-coating-ui-check)

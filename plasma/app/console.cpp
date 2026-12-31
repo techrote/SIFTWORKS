@@ -2,6 +2,7 @@
 #include "app/workflow_report.hpp"
 #include "app/region_layout.hpp"
 #include "app/experiment_card.hpp"
+#include "app/coating_observation.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -72,7 +73,7 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
 int main(){
     Session s;CardPlan plan;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -123,6 +124,7 @@ int main(){
                 }else throw std::runtime_error("experiment list|plan PREP_INDEX COAT_INDEX|clear");
                 std::cout<<experimentCardText(s,plan)<<'\n';
             }
+            else if(cmd=="coating-observation"){std::string extra;if(in>>extra)throw std::runtime_error("coating-observation takes no arguments");std::cout<<coatingObservationText(s)<<'\n';}
             else if(cmd=="workflow")workflow(s);
             else if(cmd=="report"){
                 std::string p;std::getline(in>>std::ws,p);if(p.empty())throw std::runtime_error("enter report path");
