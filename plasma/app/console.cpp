@@ -10,7 +10,7 @@ void section(const Section& s){
     const char key[]=".#MFSgAS";
     for(int y=0;y<s.height;y++){for(int x=0;x<s.width;x++)std::cout<<key[static_cast<unsigned>(s.at(x,y))];std::cout<<'\n';}
 }
-void choose(Session& s,Mode m){if(!s.select(m))throw std::runtime_error("Finish pending ALD cycle or reset deep etch; NanoCVD requires an unmodified growth trial");}
+void choose(Session& s,Mode m){if(!s.select(m))throw std::runtime_error("Finish pending ALD cycle or reset deep etch; NanoCVD/beam require an unmodified compatible trial");}
 void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto c=s.effectiveControls();auto x=l.ledger();auto p=s.profile();
  std::cout<<l.reference().specimen<<" | "<<shortName(s.mode())<<" | step "<<l.tick()
     <<" | source/bias/spread "<<c.source<<'/'<<c.bias<<'/'<<c.spread<<" | direct "<<p.directFraction
@@ -18,6 +18,14 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
     <<" | lost/blocked/rejected "<<x.escaped<<'/'<<x.blocked<<'/'<<x.rejected<<" | max top recess/growth "<<d.maxNetRecess<<'/'<<d.maxNetGrowth
     <<" | outer/substrate top range "<<d.surfaceRange<<"/"<<d.substrateRange<<" | remaining damaged "<<d.damagedCells<<" severity "<<d.severitySum<<" | balanced "<<l.balanced()<<"\n";
  if(deepMode(s.mode())){const auto& p=s.deepCursor();std::cout<<"Next phase "<<phaseName(p.phase)<<" "<<p.phaseTick<<"/"<<s.deepPhaseLimit()<<" completed cycles "<<p.completedCycles<<" (numerical ticks)\n";}
+ if(auto b=s.beamExchange()){
+    auto d=b->ledger();auto c=s.beamControls();std::uint64_t donor=0;for(auto n:b->target())donor+=n;
+    std::cout<<"Beam source / separate donor remaining "<<b->remaining()<<" / "<<donor
+      <<" | tilt "<<c.tilt<<" faces "<<c.facesSample<<" target "<<c.targetOn
+      <<" | issued / removed / deposited "<<d.issued<<" / "<<d.removed<<" / "<<d.deposited
+      <<" | blocked / wall / escaped "<<d.blocked<<" / "<<d.wall<<" / "<<d.escaped
+      <<" | target released / off / empty "<<d.targetReleased<<" / "<<d.targetOff<<" / "<<d.targetEmpty<<" | balanced "<<b->balanced()<<"\n";
+ }
  if(auto g=s.nanoGrowth()){
     std::cout<<"NanoCVD "<<(s.nanoShape()==processes::NanoShape::Axial?"axial":"fanned")
       <<" | seeds "<<g->seeds().size()<<" | remaining precursor "<<g->remaining()<<" | emitted/deposited/unused "
@@ -38,7 +46,7 @@ void status(const Session& s){const auto& l=s.lab();auto d=l.diagnostics();auto 
 }
 int main(){
     Session s;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
-    <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
+    <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
     <<" | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
@@ -52,6 +60,8 @@ int main(){
             else if(cmd=="ordinary")choose(s,Mode::PolishOrdinary);else if(cmd=="ppde")choose(s,Mode::PolishSelective);
             else if(cmd=="drie")choose(s,Mode::CyclicDRIE);else if(cmd=="unprotected")choose(s,Mode::UnprotectedDRIE);else if(cmd=="smooth")choose(s,Mode::SmoothDRIE);
             else if(cmd=="pecvd")choose(s,Mode::PECVD);else if(cmd=="icpcvd")choose(s,Mode::ICPCVD);else if(cmd=="ald")choose(s,Mode::ALD);
+            else if(cmd=="ibe")choose(s,Mode::BeamEtch);else if(cmd=="ibd")choose(s,Mode::BeamDeposit);
+            else if(cmd=="beam"){if(s.lab().tick()||s.pendingSurface())throw std::runtime_error("save then reset before replacing specimen");s.sample(Sample::Beam);}
             else if(cmd=="nano")choose(s,Mode::NanoCVD);
             else if(cmd=="nano-seeded"||cmd=="nano-unseeded"){
                 if(s.lab().tick()||s.pendingSurface())throw std::runtime_error("save then reset before replacing specimen");

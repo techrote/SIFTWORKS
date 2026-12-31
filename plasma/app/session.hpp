@@ -10,17 +10,20 @@
 #include "examples/coating_fixture.hpp"
 #include "app/surface_transaction.hpp"
 #include "examples/nanogrowth_fixture.hpp"
+#include "examples/beam_fixture.hpp"
+#include "processes/beam_exchange.hpp"
 #include <array>
 #include <iterator>
 #include <sstream>
 #include <stdexcept>
 
 namespace sift::plasma::app {
-enum class Mode : unsigned { ReferenceEtch, CobraICP, CapacitiveRIE, CapacitivePE, ReferenceDeposit, PolishOrdinary, PolishSelective, CyclicDRIE, UnprotectedDRIE, SmoothDRIE, PECVD, ICPCVD, ALD, NanoCVD, Count };
-enum class Sample : unsigned { InP, Mesa, SealedMesa, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, Nano, NanoUnseeded };
-constexpr unsigned modeCount=static_cast<unsigned>(Mode::Count), legacyModeCount=5, damageModeCount=7, deepModeCount=10, depositionModeCount=13;
+enum class Mode : unsigned { ReferenceEtch, CobraICP, CapacitiveRIE, CapacitivePE, ReferenceDeposit, PolishOrdinary, PolishSelective, CyclicDRIE, UnprotectedDRIE, SmoothDRIE, PECVD, ICPCVD, ALD, NanoCVD, BeamEtch, BeamDeposit, Count };
+enum class Sample : unsigned { InP, Mesa, SealedMesa, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, Nano, NanoUnseeded, Beam };
+constexpr unsigned modeCount=static_cast<unsigned>(Mode::Count), legacyModeCount=5, damageModeCount=7, deepModeCount=10, depositionModeCount=13, nanoModeCount=14;
 constexpr unsigned id(Mode m) {return static_cast<unsigned>(m);}
 struct Knobs {unsigned source=70,bias=75,spread=20; bool operator==(const Knobs&) const=default;};
+inline bool beamMode(Mode m){return m==Mode::BeamEtch||m==Mode::BeamDeposit;}
 inline bool named(Mode m){return m==Mode::CobraICP||m==Mode::CapacitiveRIE||m==Mode::CapacitivePE;}
 inline bool polishMode(Mode m){return m==Mode::PolishOrdinary||m==Mode::PolishSelective;}
 inline bool deepMode(Mode m){return m==Mode::CyclicDRIE||m==Mode::UnprotectedDRIE||m==Mode::SmoothDRIE;}
@@ -43,7 +46,7 @@ inline processes::EtchMode processMode(Mode m){
 inline const char* shortName(Mode m){
     switch(m){case Mode::ReferenceEtch:return "Reference etch";case Mode::CobraICP:return "Cobra ICP-RIE";
     case Mode::CapacitiveRIE:return "Capacitive RIE";case Mode::CapacitivePE:return "Capacitive PE";
-    case Mode::ReferenceDeposit:return "Reference film";case Mode::PolishOrdinary:return "Ordinary SiC removal";case Mode::PolishSelective:return "PPDE-inspired selective";case Mode::CyclicDRIE:return "Cyclic DRIE";case Mode::UnprotectedDRIE:return "Unprotected deep etch";case Mode::SmoothDRIE:return "Straight-ray reference";case Mode::PECVD:return "PECVD";case Mode::ICPCVD:return "ICPCVD";case Mode::ALD:return "Cyclic ALD";case Mode::NanoCVD:return "NanoCVD patterned growth";default:return "Invalid";}
+    case Mode::ReferenceDeposit:return "Reference film";case Mode::PolishOrdinary:return "Ordinary SiC removal";case Mode::PolishSelective:return "PPDE-inspired selective";case Mode::CyclicDRIE:return "Cyclic DRIE";case Mode::UnprotectedDRIE:return "Unprotected deep etch";case Mode::SmoothDRIE:return "Straight-ray reference";case Mode::PECVD:return "PECVD";case Mode::ICPCVD:return "ICPCVD";case Mode::ALD:return "Cyclic ALD";case Mode::NanoCVD:return "NanoCVD patterned growth";case Mode::BeamEtch:return "IBE virtual removal";case Mode::BeamDeposit:return "IBD virtual transfer";default:return "Invalid";}
 }
 class Session {
     Lab lab_{examples::layeredMesa().reference};
@@ -52,7 +55,32 @@ class Session {
     processes::DeepEtchCursor deepCursor_{};
     std::optional<SurfaceTransaction> surface_;
     std::optional<processes::NanoGrowth> nano_;
-    static constexpr std::uint64_t nanoStock=600;
+    static constexpr std::uint64_t nanoStock=600,beamStock=960;
+    std::optional<processes::BeamExchange> beam_;
+    static processes::BeamControls decodeBeam(unsigned state){
+        auto k=state-1; return {true,bool(k&1),bool(k&2),int(k/4)-2};
+    }
+    static unsigned encodeBeam(processes::BeamControls c){return 1+4*(c.tilt+2)+(c.facesSample?2:0)+(c.targetOn?1:0);}
+    static Delta beamDelta(const processes::BeamLedger& a,const processes::BeamLedger& b){
+        return {b.issued-a.issued,b.removed-a.removed,b.deposited-a.deposited,
+            b.wall-a.wall+b.escaped-a.escaped,b.blocked-a.blocked,b.targetOff-a.targetOff+b.targetEmpty-a.targetEmpty};
+    }
+    std::optional<processes::BeamExchange> rebuildBeam(Mode mode)const{
+        if(!beamMode(mode)||lab_.reference()!=examples::beamFacet())return std::nullopt;
+        const bool etch=mode==Mode::BeamEtch;
+        if((etch?lab_.etchRemaining()+lab_.ledger().emittedEtch:lab_.filmRemaining()+lab_.ledger().emittedFilm)!=beamStock)return std::nullopt;
+        std::vector<unsigned> target;if(!etch)target.assign(lab_.reference().width,16);
+        processes::BeamExchange b(lab_.reference(),etch?processes::BeamMode::Removal:processes::BeamMode::TargetTransfer,beamStock,target);
+        for(const auto& e:lab_.history()){
+            if(!e.beamState||e.controls.operation!=(etch?Operation::Etch:Operation::Deposit))return std::nullopt;
+            auto prev=b.ledger();b.advance(static_cast<unsigned>(e.delta.emitted),decodeBeam(e.beamState));
+            auto d=beamDelta(prev,b.ledger());const auto& x=e.delta;
+            if(d.emitted!=x.emitted||d.etched!=x.etched||d.deposited!=x.deposited||d.blocked!=x.blocked||d.escaped!=x.escaped||d.rejected!=x.rejected)return std::nullopt;
+        }
+        if(!b.balanced()||b.section()!=lab_.section()||b.remaining()!=(etch?lab_.etchRemaining():lab_.filmRemaining()))return std::nullopt;
+        return b;
+    }
+
     static examples::NanoFixture nanoFixture(bool unseeded=false){
         auto f=examples::patternedNanoFixture();
         if(unseeded){f.section.specimen="Illustrative ZnO unseeded control";f.seeds.clear();}
@@ -119,6 +147,7 @@ class Session {
         if(polishMode(mode_))return polish().controls;
         if(continuousMode(mode_))return processes::continuousDepositionPlan(continuousStyle(mode_),knobs_[id(mode_)].source).controls;
         if(mode_==Mode::ALD)return {Operation::Deposit,knobs_[id(mode_)].source,0,0};
+        if(beamMode(mode_)){const auto& k=knobs_[id(mode_)];return {mode_==Mode::BeamEtch?Operation::Etch:Operation::Deposit,k.source,k.bias,k.spread};}
         if(mode_==Mode::NanoCVD)return {Operation::Deposit,knobs_[id(mode_)].source,0,knobs_[id(mode_)].spread};
         if(named(mode_))return processes::planEtch(processMode(mode_),processKnobs()).controls;
         const auto& k=knobs_[id(mode_)];
@@ -148,7 +177,8 @@ public:
         if(surface_)return false;
         // A cyclic trial has a single verifiable phase history. Preserve it;
         // use Save and Reset before choosing a different operation.
-        if(lab_.tick()!=0&&(deepMode(m)||deepMode(mode_)))return false;
+        if(lab_.tick()!=0&&(deepMode(m)||deepMode(mode_)||beamMode(m)||beamMode(mode_)))return false;
+        if(beamMode(m)){auto b=rebuildBeam(m);if(!b)return false;beam_=std::move(b);}else beam_.reset();
         if(m==Mode::NanoCVD){
             auto rebuilt=rebuildNano();if(!rebuilt)return false;nano_=std::move(rebuilt);
         }else nano_.reset();
@@ -176,7 +206,21 @@ public:
     std::uint64_t surfaceRemainingB()const{return surface_?surface_->cycle().remainingB():lab_.filmRemaining();}
     const processes::NanoGrowth* nanoGrowth()const{return nano_?&*nano_:nullptr;}
     processes::NanoShape nanoShape()const{return knobs().spread>=50?processes::NanoShape::Fanned:processes::NanoShape::Axial;}
+    const processes::BeamExchange* beamExchange()const{return beam_?&*beam_:nullptr;}
+    processes::BeamControls beamControls()const{
+        const auto& k=knobs();return {k.source!=0,k.bias>=25,k.bias>=50,int(std::min(4u,k.spread/20u))-2};
+    }
     Delta step(){
+        if(beamMode(mode_)){
+            if(!beam_)throw std::logic_error("select a fresh beam terrace");
+            const unsigned n=(24*knobs().source+99)/100;
+            if(!n||!beam_->remaining())return {};
+            auto candidate=*beam_;auto c=beamControls();auto prev=candidate.ledger();
+            candidate.advance(n,c);auto d=beamDelta(prev,candidate.ledger());
+            if(!candidate.balanced())throw std::logic_error("unbalanced beam model");
+            auto result=lab_.commitBeam(lab_.revision(),beam_->section(),candidate.section(),d,encodeBeam(c));
+            beam_=std::move(candidate);return result;
+        }
         if(mode_==Mode::NanoCVD){
             if(!nano_)throw std::logic_error("select a fresh patterned or unseeded specimen");
             const unsigned n=(20*knobs().source+99)/100;
@@ -220,7 +264,7 @@ public:
         return {increment,lab_.ledger().acceptedEtch-initial,lab_.ledger().emittedEtch-start,lab_.ledger().acceptedEtch==target};
     }
     std::uint64_t remaining()const{if(mode_==Mode::ALD)return surface_?1:std::min(surfaceRemainingA(),surfaceRemainingB());return effective().operation==Operation::Deposit?lab_.filmRemaining():lab_.etchRemaining();}
-    void reset(){surface_.reset();lab_.reset();resetCursor();if(mode_==Mode::NanoCVD)nano_=rebuildNano();sync();}
+    void reset(){surface_.reset();lab_.reset();resetCursor();if(mode_==Mode::NanoCVD)nano_=rebuildNano();if(beamMode(mode_))beam_=rebuildBeam(mode_);sync();}
     void sample(Sample s){
         if(surface_)throw std::logic_error("finish pending surface cycle or reset before replacing specimen");
         Section r;
@@ -230,11 +274,14 @@ public:
         case Sample::SiCClean:r=examples::canonicalSiC(false,false);r.specimen="SiC undamaged geometry control";break;
         case Sample::SiCSealed:r=examples::canonicalSiC(true,true);r.specimen="SiC sealed damage control";break;
         case Sample::Trench:r=examples::siliconTrenches().section;break;case Sample::SealedTrench:r=examples::siliconTrenches(true).section;break;case Sample::Coating:r=examples::coatingTopography();break;
-        case Sample::Nano:r=nanoFixture().section;break;case Sample::NanoUnseeded:r=nanoFixture(true).section;break;
+        case Sample::Beam:r=examples::beamFacet();break;case Sample::Nano:r=nanoFixture().section;break;case Sample::NanoUnseeded:r=nanoFixture(true).section;break;
         default:throw std::invalid_argument("unknown specimen");}
-        surface_.reset();nano_.reset();
+        surface_.reset();nano_.reset();beam_.reset();
         const bool nanoSample=s==Sample::Nano||s==Sample::NanoUnseeded;
-        lab_=Lab(std::move(r),20261230,12000,nanoSample?nanoStock:12000);
+        const bool beamSample=s==Sample::Beam;
+        lab_=Lab(std::move(r),20261230,beamSample?beamStock:12000,beamSample?beamStock:nanoSample?nanoStock:12000);
+        if(beamSample){if(!beamMode(mode_))mode_=Mode::BeamEtch;beam_=rebuildBeam(mode_);}
+        else if(beamMode(mode_))mode_=Mode::ReferenceEtch;
         if(nanoSample){mode_=Mode::NanoCVD;nano_=rebuildNano();}
         else if(mode_==Mode::NanoCVD)mode_=Mode::ReferenceDeposit;
         resetCursor();sync();
@@ -262,9 +309,10 @@ public:
         const bool dep=depositionMode(mode_)||lab_.surfaceCycles()||knobs_[id(Mode::PECVD)]!=Knobs{}||knobs_[id(Mode::ICPCVD)]!=Knobs{}||knobs_[id(Mode::ALD)]!=Knobs{};
         const bool nano=id(mode_)==id(Mode::NanoCVD)||knobs_[id(Mode::NanoCVD)]!=Knobs{}||
             std::any_of(lab_.history().begin(),lab_.history().end(),[](const HistoryEntry& e){return e.nanoShape!=0;});
-        const unsigned version=nano?5:dep?4:deep?3:extended?2:1;
+        const bool beam=beamMode(mode_)||knobs_[id(Mode::BeamEtch)]!=Knobs{}||knobs_[id(Mode::BeamDeposit)]!=Knobs{};
+        const unsigned version=beam?6:nano?5:dep?4:deep?3:extended?2:1;
         out<<"SIFT_PLASMA_SESSION "<<version<<'\n'<<id(mode_)<<'\n';
-        for(unsigned i=0;i<(version==5?modeCount:version==4?depositionModeCount:version==3?deepModeCount:version==2?damageModeCount:legacyModeCount);i++){const auto& k=knobs_[i];out<<k.source<<' '<<k.bias<<' '<<k.spread<<'\n';}
+        for(unsigned i=0;i<(version==6?modeCount:version==5?nanoModeCount:version==4?depositionModeCount:version==3?deepModeCount:version==2?damageModeCount:legacyModeCount);i++){const auto& k=knobs_[i];out<<k.source<<' '<<k.bias<<' '<<k.spread<<'\n';}
         if(deepMode(mode_))processes::saveDeepEtchCursor(out,deepStyle(mode_),deepKnobs(),deepCursor_);
         if(version>=4){
             auto p=pendingSurface();
@@ -279,13 +327,14 @@ public:
         Session result;
         if(magic=="SIFT_PLASMA"){
             std::istringstream raw(bytes);result.lab_=Lab::load(raw);auto c=result.lab_.controls();
+            if(std::any_of(result.lab_.history().begin(),result.lab_.history().end(),[](const auto& e){return e.beamState!=0;}))throw std::runtime_error("beam history requires session wrapper");
             result.mode_=c.operation==Operation::Etch?Mode::ReferenceEtch:Mode::ReferenceDeposit;
             result.knobs_[id(result.mode_)]={c.source,c.bias,c.spread};result.sync();legacy=true;return result;
         }
-        if(magic!="SIFT_PLASMA_SESSION"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5))throw std::runtime_error("unknown session version");
-        unsigned m;if(!(head>>m)||m>=(version==1?legacyModeCount:version==2?damageModeCount:version==3?deepModeCount:version==4?depositionModeCount:modeCount))throw std::runtime_error("invalid session mode");
+        if(magic!="SIFT_PLASMA_SESSION"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6))throw std::runtime_error("unknown session version");
+        unsigned m;if(!(head>>m)||m>=(version==1?legacyModeCount:version==2?damageModeCount:version==3?deepModeCount:version==4?depositionModeCount:version==5?nanoModeCount:modeCount))throw std::runtime_error("invalid session mode");
         result.mode_=static_cast<Mode>(m);
-        for(unsigned i=0;i<(version==1?legacyModeCount:version==2?damageModeCount:version==3?deepModeCount:version==4?depositionModeCount:modeCount);++i){auto& k=result.knobs_[i];
+        for(unsigned i=0;i<(version==1?legacyModeCount:version==2?damageModeCount:version==3?deepModeCount:version==4?depositionModeCount:version==5?nanoModeCount:modeCount);++i){auto& k=result.knobs_[i];
             if(!(head>>k.source>>k.bias>>k.spread)||k.source>100||k.bias>100||k.spread>100)
                 throw std::runtime_error("invalid session knobs");
         }
@@ -303,6 +352,8 @@ public:
             result.nano_=result.rebuildNano();
             if(!result.nano_)throw std::runtime_error("growth history does not match seeded geometry or inventory");
         }
+        if(beamMode(result.mode_)){result.beam_=result.rebuildBeam(result.mode_);if(!result.beam_)throw std::runtime_error("beam history does not match canonical geometry or inventory");}
+        else if(std::any_of(result.lab_.history().begin(),result.lab_.history().end(),[](const auto& e){return e.beamState!=0;}))throw std::runtime_error("beam history requires beam mode");
         if(deepMode(result.mode_))result.verifyDeepHistory();
         if(result.lab_.controls()!=result.effective())throw std::runtime_error("session controls do not match retained model");
         legacy=false;return result;

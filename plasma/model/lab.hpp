@@ -62,6 +62,7 @@ struct HistoryEntry {
     bool surfaceCommit=false;
     std::uint64_t emittedA=0, activatedA=0;
     unsigned nanoShape=0; // 0 ordinary, 1 axial, 2 fanned
+    unsigned beamState=0; // 1..20 encodes virtual aim and target state
 };
 struct Diagnostics {
     Counts occupancy{}, removed{}, added{};
@@ -99,6 +100,7 @@ public:
 private:
     friend class app::SurfaceTransaction;
     friend class app::Session;
+    Delta commitBeam(Revision, const Section&, const Section&, const Delta&, unsigned state);
     Delta commitNano(Revision, const Section&, const Section&, std::uint64_t emitted, unsigned shape);
     // Runtime-only identity: reset, mutation and independent copy cannot reuse a proposal.
     struct Identity {

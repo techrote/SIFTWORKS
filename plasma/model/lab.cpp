@@ -247,6 +247,33 @@ Delta Lab::commitNano(Revision token,const Section& start,const Section& propose
     ledger_.added[id(Material::Film)]+=d.deposited;ledger_.rejected+=d.rejected;
     ++ticks_;return d;
 }
+Delta Lab::commitBeam(Revision token,const Section& start,const Section& proposed,const Delta& d,unsigned state){
+    const bool etch=controls_.operation==Operation::Etch;
+    if(token!=revision()||start!=current_||!state||state>20||!d.emitted||d.emitted>4096||
+       d.emitted>(etch?etchRemaining():filmRemaining())||ticks_>=maxTicks||
+       !proposed.valid()||proposed.width!=start.width||proposed.height!=start.height||
+       proposed.specimen!=start.specimen||proposed.damage.size()!=start.damage.size()||
+       d.emitted!=d.etched+d.deposited+d.escaped+d.blocked+d.rejected)
+        throw std::invalid_argument("invalid virtual beam transaction");
+    Counts removed{},added{};std::uint64_t er=0,dep=0;
+    for(std::size_t i=0;i<start.cells.size();++i){
+        auto a=start.cells[i],b=proposed.cells[i];
+        if(a==b){if(!start.damage.empty()&&start.damage[i]!=proposed.damage[i])throw std::invalid_argument("beam changed untouched damage");continue;}
+        if(!proposed.damage.empty()&&proposed.damage[i])throw std::invalid_argument("beam left damage on changed cell");
+        if(etch&&a!=Material::Empty&&a!=Material::Mask&&b==Material::Empty){++removed[id(a)];++er;}
+        else if(!etch&&a==Material::Empty&&b==Material::Film){++added[id(b)];++dep;}
+        else throw std::invalid_argument("beam changed invalid cell");
+    }
+    if(er!=d.etched||dep!=d.deposited)throw std::invalid_argument("beam geometry disagrees with event ledger");
+    auto next=proposed;auto newIdentity=std::make_shared<const char>(0);
+    SourceProfile p;p.packetsPerStep=4096;
+    history_.push_back({{controls_.operation,100,0,0},p,d,false,0,0,0,state});
+    current_=std::move(next);identity_.value=std::move(newIdentity);
+    if(etch)ledger_.emittedEtch+=d.emitted;else ledger_.emittedFilm+=d.emitted;
+    ledger_.acceptedEtch+=er;ledger_.acceptedFilm+=dep;
+    for(unsigned i=0;i<material_count;++i){ledger_.removed[i]+=removed[i];ledger_.added[i]+=added[i];}
+    ledger_.escaped+=d.escaped;ledger_.blocked+=d.blocked;ledger_.rejected+=d.rejected;++ticks_;return d;
+}
 void Lab::reset(){identity_.value=std::make_shared<const char>(0);current_=reference_;ledger_={};ticks_=0;rng_=initialSeed_;history_.clear();}
 Diagnostics Lab::diagnostics()const{
     Diagnostics d;d.occupancy=current_.count(); d.removed=ledger_.removed;d.added=ledger_.added;
@@ -301,7 +328,8 @@ void Lab::save(std::ostream& out)const{
     const bool hasDamage=!reference_.damage.empty()||!current_.damage.empty()||
         std::any_of(history_.begin(),history_.end(),[](const HistoryEntry& e){return std::any_of(e.profile.damageBonus.begin(),e.profile.damageBonus.end(),[](auto v){return v!=0;});});
     const bool nanoHistory=std::any_of(history_.begin(),history_.end(),[](const HistoryEntry& e){return e.nanoShape!=0;});
-    const unsigned version=nanoHistory?4:surfaceCycles()?3:hasDamage?2:1;
+    const bool beamHistory=std::any_of(history_.begin(),history_.end(),[](const HistoryEntry& e){return e.beamState!=0;});
+    const unsigned version=beamHistory?5:nanoHistory?4:surfaceCycles()?3:hasDamage?2:1;
     out<<"SIFT_PLASMA "<<version<<'\n'<<initialSeed_<<' '<<rng_<<' '<<etchStock_<<' '<<filmStock_<<' '<<ticks_<<'\n';
     writeControls(out,controls_);out<<'\n';writeSection(out,reference_,version);writeSection(out,current_,version);
     out<<ledger_.emittedEtch<<' '<<ledger_.emittedFilm<<' '<<ledger_.acceptedEtch<<' '<<ledger_.acceptedFilm<<' '
@@ -314,13 +342,14 @@ void Lab::save(std::ostream& out)const{
         const auto& d=e.delta;out<<d.emitted<<' '<<d.etched<<' '<<d.deposited<<' '<<d.escaped<<' '<<d.blocked<<' '<<d.rejected;
         if(version>=3)out<<' '<<e.surfaceCommit<<' '<<e.emittedA<<' '<<e.activatedA;
         if(version>=4)out<<' '<<e.nanoShape;
+        if(version>=5)out<<' '<<e.beamState;
         out<<'\n';
     }
     out<<"END\n";if(!out)throw std::runtime_error("snapshot write failed");
 }
 Lab Lab::load(std::istream& in){
     std::string magic;unsigned version;std::uint64_t seed,rng,etch,film,ticks;
-    require(bool(in>>magic>>version)&&magic=="SIFT_PLASMA"&&(version==1||version==2||version==3||version==4),"unknown snapshot");
+    require(bool(in>>magic>>version)&&magic=="SIFT_PLASMA"&&(version==1||version==2||version==3||version==4||version==5),"unknown snapshot");
     require(bool(in>>seed>>rng>>etch>>film>>ticks)&&rng&&ticks<=maxTicks,"invalid snapshot header");
     const auto ctl=readControls(in);auto original=readSection(in,version);auto live=readSection(in,version);
     Lab lab(std::move(original),seed,etch,film);lab.current_=std::move(live);lab.controls_=ctl;lab.rng_=rng;lab.ticks_=ticks;
@@ -353,6 +382,10 @@ Lab Lab::load(std::istream& in){
             require(bool(in>>e.nanoShape)&&e.nanoShape<=2,"invalid growth history");
             require(!e.nanoShape||(!isEtch&&!e.surfaceCommit&&c.source==100&&d.emitted>0&&
                 p.depositMaterial==Material::Film&&d.emitted==d.deposited+d.rejected),"unbalanced growth history");
+        }
+        if(version>=5){
+            require(bool(in>>e.beamState)&&e.beamState<=20,"invalid beam state");
+            require(!e.beamState||(!e.nanoShape&&!e.surfaceCommit&&c.source==100&&d.emitted>0),"invalid beam history");
         }
         lab.history_.push_back(e);
     }
