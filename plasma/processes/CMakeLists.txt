@@ -109,3 +109,9 @@ add_executable(siftworks-plasma-layer-gallery-check tests/layer_gallery_witness.
 target_link_libraries(siftworks-plasma-layer-gallery-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-layer-gallery COMMAND siftworks-plasma-layer-gallery-check)
 set_tests_properties(siftworks-plasma-layer-gallery PROPERTIES PASS_REGULAR_EXPRESSION "Virtual layer gallery PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Authored gallery geometry recognition, persisted cards and actual access contrasts.
+add_executable(siftworks-plasma-gallery-cards-check tests/layer_gallery_cards_witness.cpp)
+target_link_libraries(siftworks-plasma-gallery-cards-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-gallery-cards COMMAND siftworks-plasma-gallery-cards-check)
+set_tests_properties(siftworks-plasma-gallery-cards PROPERTIES PASS_REGULAR_EXPRESSION "Virtual authored gallery observation PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
