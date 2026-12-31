@@ -115,3 +115,33 @@ Next QA: the actual integrated Stage D app/session wrapper and phase boundary di
 - Zero source intentionally advances canonical Lab elapsed tick/history with zero packets, unchanged material and ledger; don't require byte-identical save for that operation. Dark projected field instead returns without history. Field-plus-ALD request rejects atomically; this QA does NOT claim chamber-assisted ALD. Exact current named process controls and all figures are virtual normalized educational units only.
 - Native MSVC Release focused CTest: process witness PASS 2,954 checks (six paired equal-volume reference comparisons); independent QA PASS 649,651 checks. Local CMake scratch registration built/tested both; engine owner should add the three registration lines to canonical plasma/CMakeLists.txt. No engine/process source modification, no GPU, no hardware or physical recipe claim. Full suite not rebuilt in this focused pass.
 
+
+### 2026-12-31 04:34 — independent v8 workflow boundary and severity QA (Cloud CPU)
+
+Exact base draft #1 `c70b81b449e44b93132740269f5b4a67af5d2494`. Scope: new `plasma/qa/workflow_boundaries_qa.cpp` and this independent journal only. No engine/process changes, no production CI, no Windows/foreground/GPU claim. All fixtures and figures below are dimensionless toy simulation software evidence, not wafer processing recipes, hardware calibration, or manufacturing guidance.
+
+GCC 14.2 C++20 optimized independent witness: **159,823 checks PASS**.
+
+- Severity readout: 4,096 deterministic mixed-material 4×4 hypothetical before/etched/coated layouts, with exact severity edges 0/1/85/86/170/171/254/255, occasional absent aligned severity plane, pre-existing film (not counted as substrate), mask and orthogonal void/film interfaces. Six windows per layout: whole, three unequal partition windows, two gapped windows. This extends the prior capacity/face coverage sweep rather than re-running it. Independent fixed-point accessibility and unordered orthogonal edge enumeration check exact severity-cell conservation, summed severity, retained bins and the severity-binned up/side/down exposed/coated incidence. Bin sums reconcile material face counts wherever the severity plane is measured; absent plane is not misrepresented as a measured clean surface. Synthetic hypothetical inaccessible coatings are census inputs, not inferred physically realizable results.
+- Narrow low-inventory real Session witness: imported two genuine raw Lab fixtures, widths 1 (sealed) and 2 (open), each with finite virtual etch stock 3 and film stock 2. Actual outputs: sealed 0/3 removed and 1/2 film (mask cap, not exposed substrate); open 1/3 removed and 2/2 film. With exhausted inventory, ordinary operation appends an elapsed zero-packet history step and preserves ledger/material; the frozen checkpoint guard itself makes NO history change before selecting coat. Tiny default region remains one full-width window. Invalid range, reversed/zero width and over-width metadata reject without changing serialized state; overlapping serialized v8 region list rejects. Width-2 split persists and resumes byte-for-byte, frozen checkpoint Lab bytes unchanged, exact original stocks restored on reset.
+- Region-only v8 envelope: actual pending ALD, Nano and Beam modes with gapped window metadata, no invented after-etch checkpoint. Each new v8 save/load exactly reproduces its special-mode state and three further accepted/attempted operations; gapped boundary edit rejects. Distinct from existing v4/v5/v6 special-mode tests because v8 is selected by region editing even without an after-etch snapshot. No discrepancy observed in these scoped witnessed semantics.
+- Important diagnostic distinction: severity workflow readout intentionally counts retained substrate (non-empty/non-mask/non-film), unlike a generic per-cell damage tally if a hypothetical existing Film already carries damage. This synthetic fixture covers that distinction; do not report aggregate damage as substrate-only damage without the correct selection.
+
+Reproduce from repository root (the existing NanoGrowth unused-variable warning is permitted on GCC; all other enabled warnings as errors; no changed engine code):
+
+```sh
+g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -Wno-error=unused-variable -I plasma \
+    plasma/qa/workflow_boundaries_qa.cpp plasma/model/lab.cpp \
+    plasma/processes/*.cpp plasma/examples/*.cpp -o /tmp/sift-workflow-boundaries
+/tmp/sift-workflow-boundaries
+```
+
+Engine lane owns the app and canonical CMake, so proposed independent test registration (not applied by QA):
+
+```cmake
+add_executable(siftworks-plasma-workflow-boundaries-qa qa/workflow_boundaries_qa.cpp)
+target_link_libraries(siftworks-plasma-workflow-boundaries-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-workflow-boundaries COMMAND siftworks-plasma-workflow-boundaries-qa)
+```
+
+Next: verify field-workflow region/diagnostic export and actual normal-window interaction against the same exact native state once integrated by the engine lane, not another exhaustive replay of this witness.
