@@ -136,3 +136,8 @@ add_test(NAME siftworks-plasma-sequence-finite-stock COMMAND siftworks-plasma-se
 add_executable(siftworks-plasma-readout-cache-check host/readout_cache_witness.cpp)
 target_link_libraries(siftworks-plasma-readout-cache-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-readout-cache COMMAND siftworks-plasma-readout-cache-check)
+
+# Compact native chamber card scrolling uses the shared geometry contract.
+add_executable(siftworks-plasma-chamber-viewport-check host/chamber_viewport_witness.cpp)
+target_link_libraries(siftworks-plasma-chamber-viewport-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-chamber-viewport COMMAND siftworks-plasma-chamber-viewport-check)

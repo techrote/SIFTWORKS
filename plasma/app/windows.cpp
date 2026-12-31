@@ -9,6 +9,7 @@
 #include <commdlg.h>
 #include <windowsx.h>
 #include "app/workflow_report.hpp"
+#include "app/chamber_viewport.hpp"
 #include "app/region_layout.hpp"
 #include "app/readout_cache.hpp"
 #include "app/experiment_card.hpp"
@@ -41,7 +42,7 @@ struct App {
     mutable ReadoutCache readouts;
     CardPlan cardPlan;
     bool running=false, editMask=false,damageOverlay=true,editRegions=false,compareEtched=true;
-    int dragging=-1, mouseX=-1,mouseY=-1;
+    int dragging=-1, mouseX=-1,mouseY=-1,chamberScroll=0;
     unsigned detail=0;
     std::string message="Ready. Choose virtual chamber, change controls, Run or Step.";
     void knob(int n,unsigned value){
@@ -53,7 +54,8 @@ struct App {
         }
         if(!session.remaining()){running=false;message="Selected phase reservoir exhausted; save or reset the trial.";return;}
         editMask=false;
-        try{auto d=session.step();
+        try{const auto previousMode=session.mode();auto d=session.step();
+            if(previousMode!=session.mode())chamberScroll=0;
             if(session.sequence()){
                 message=session.sequenceText();
                 if(session.sequenceProgress().state!=SequenceState::Ready)running=false;
@@ -66,17 +68,17 @@ struct App {
     }
     void apply(Action a){
         if(modeAction(a)){
-            running=false;if(!session.select(selectedMode(a))){message="Workflow frozen: choose reference or continuous film; otherwise finish pending ALD or reset incompatible trial.";return;}if(polishMode(session.mode())&&session.lab().reference().count()[static_cast<unsigned>(Material::SiC)]==0)message="Select a SiC sample; this qualitative mode removes SiC only.";else if(deepMode(session.mode()))message="Virtual trial; choose a Si trench sample. Phase changes occur on emitting ticks.";else message="Operation changed; specimen, histories and stocks retained.";return;
+            chamberScroll=0;running=false;if(!session.select(selectedMode(a))){message="Workflow frozen: choose reference or continuous film; otherwise finish pending ALD or reset incompatible trial.";return;}if(polishMode(session.mode())&&session.lab().reference().count()[static_cast<unsigned>(Material::SiC)]==0)message="Select a SiC sample; this qualitative mode removes SiC only.";else if(deepMode(session.mode()))message="Virtual trial; choose a Si trench sample. Phase changes occur on emitting ticks.";else message="Operation changed; specimen, histories and stocks retained.";return;
         }
         if(sampleAction(a)){
-            running=false;editMask=false;editRegions=false;
+            chamberScroll=0;running=false;editMask=false;editRegions=false;
             if(session.sequence()){message="Clear the authored sequence before replacing the specimen.";return;}
             if(session.pendingSurface()){message="Finish pending ALD cycle or Reset before replacing specimen.";return;}
             session.sample(static_cast<Sample>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::InP)));cardPlan.clear();damageOverlay=true;
             message="Fresh specimen loaded; selected tool settings retained.";return;
         }
         if(a>=Action::FieldOff&&a<=Action::FieldSpot){
-            running=false;
+            chamberScroll=0;running=false;
             std::optional<processes::FieldSpec> f;
             if(a!=Action::FieldOff){f.emplace();f->family=static_cast<processes::FieldFamily>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::FieldDome));}
             if(!session.setField(f))message="Reset before changing field; choose reference, named etch or continuous film.";
@@ -116,7 +118,7 @@ struct App {
                 message=session.sequenceText();
             }else advance();
             break;
-        case Action::Reset:running=false;editMask=false;editRegions=false;session.reset();cardPlan.clear();message="Reference restored; source stock and history reset.";break;
+        case Action::Reset:chamberScroll=0;running=false;editMask=false;editRegions=false;session.reset();cardPlan.clear();message="Reference restored; source stock and history reset.";break;
         case Action::EditMask:running=false;editRegions=false;
             editMask=session.canEditMask()&&!editMask;message=editMask?"Mask edit: click a reference column to toggle its row-17 mask.":"Mask edit off (only fresh layered specimens).";break;
         case Action::DamageOverlay:damageOverlay=!damageOverlay;break;
@@ -129,7 +131,8 @@ struct App {
 struct Button { RECT box; Action action; const char* label; };
 struct Layout {
     std::vector<Button> btn;
-    RECT bars[3], original{}, current{}, originalImage{}, currentImage{}, chamber{}, readouts{};
+    RECT bars[3], original{}, current{}, originalImage{}, currentImage{}, chamber{}, chamberClip{}, chamberContent{}, chamberUp{}, chamberDown{}, readouts{};
+    ChamberViewport viewport{};
 };
 RECT box(int x,int y,int w,int h){return {x,y,x+w,y+h};}
 int width(RECT r){return r.right-r.left;}int height(RECT r){return r.bottom-r.top;}
@@ -158,6 +161,16 @@ Layout layout(const App& a,int w,int h){
     const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-346-(a.session.afterEtch()?210:137));
     l.original=box(20,341,paneW,paneH);l.current=box(32+paneW,341,paneW,paneH);
     l.chamber=box(44+paneW*2,341,chamberW,paneH);
+    const auto* field=a.session.field();
+    const auto* nano=a.session.nanoGrowth();
+    l.viewport=chamberViewport(paneH,chamberContentHeight(a.session.mode(),
+        field?int(field->spec.radius)*2+1:0,nano?int(nano->seeds().size()):0),a.chamberScroll);
+    l.chamberClip=box(l.chamber.left,l.chamber.top,chamberW,l.viewport.visibleHeight);
+    l.chamberContent=box(l.chamber.left,l.chamber.top-l.viewport.offset,chamberW,l.viewport.contentHeight);
+    if(l.viewport.scrollable()){
+        l.chamberUp=box(l.chamber.left,l.chamberClip.bottom+2,56,24);
+        l.chamberDown=box(l.chamber.right-56,l.chamberClip.bottom+2,56,24);
+    }
     l.originalImage=fit(l.original,a.session.lab().reference());l.currentImage=fit(l.current,a.session.lab().section());
     l.readouts=box(20,l.current.bottom+10,w-40,a.session.afterEtch()?190:116);
     return l;
@@ -388,7 +401,20 @@ void render(HDC dc,const App& a,int w,int h){
             int dx=std::max(2,width(im)/sec.width),dy=std::max(2,height(im)/sec.height);
             fill(dc,box(xx,yy,dx,dy),RGB(250,165,45));
         }
-    }legend(dc,l.original,reference,a.damageOverlay);legend(dc,l.current,lab.section(),a.damageOverlay);chamber(dc,l.chamber,a.session);
+    }legend(dc,l.original,reference,a.damageOverlay);legend(dc,l.current,lab.section(),a.damageOverlay);
+    const int clip=SaveDC(dc);
+    if(clip){
+        IntersectClipRect(dc,l.chamberClip.left,l.chamberClip.top,l.chamberClip.right,l.chamberClip.bottom);
+        chamber(dc,l.chamberContent,a.session);
+        RestoreDC(dc,clip);
+    }
+    if(l.viewport.scrollable()){
+        bordered(dc,l.chamberUp,panel);bordered(dc,l.chamberDown,panel);
+        lineText(dc,box(l.chamberUp.left+8,l.chamberUp.top,48,24),"Up",l.viewport.offset?ink:muted);
+        lineText(dc,box(l.chamberDown.left+8,l.chamberDown.top,48,24),"Down",l.viewport.offset<l.viewport.maxOffset?ink:muted);
+        lineText(dc,box(l.chamberUp.right+6,l.chamberUp.top,width(l.chamber)-124,24),
+            "Scroll "+std::to_string(l.viewport.offset*100/l.viewport.maxOffset)+"%",accent);
+    }
     auto r=l.readouts;bordered(dc,r,panel);
     const auto& ld=lab.ledger();const auto& d=cached.diagnostics;
     lineText(dc,box(r.left+12,r.top+3,width(r)-24,24),
@@ -432,7 +458,7 @@ void fileAction(HWND wnd,App& a,bool save){
     try{
         const std::filesystem::path p(path);
         if(save){std::ofstream f(p);a.session.save(f);f.close();if(!f)throw std::runtime_error("snapshot write failed");}
-        else{std::ifstream f(p);bool legacy=false;auto next=Session::load(f,legacy);a.session=std::move(next);a.cardPlan.clear();a.message=a.session.sequence()?a.session.sequenceText():legacy?"Legacy model opened in reference mode; named tool identity not stored.":"Named-tool session restored.";}
+        else{std::ifstream f(p);bool legacy=false;auto next=Session::load(f,legacy);a.session=std::move(next);a.chamberScroll=0;a.cardPlan.clear();a.message=a.session.sequence()?a.session.sequenceText():legacy?"Legacy model opened in reference mode; named tool identity not stored.":"Named-tool session restored.";}
         if(save)a.message="Session saved, including mode settings, specimen and exact history.";
     }catch(const std::exception& e){a.message=e.what();MessageBoxA(wnd,e.what(),"Snapshot failed",MB_OK|MB_ICONERROR);}
 }
@@ -742,6 +768,10 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
     switch(msg){
     case WM_CREATE:SetTimer(wnd,1,100,nullptr);return 0;
     case WM_GETMINMAXINFO:{auto* mm=reinterpret_cast<MINMAXINFO*>(p);mm->ptMinTrackSize={1160,775};return 0;}
+    case WM_SIZE:{
+        RECT r{};GetClientRect(wnd,&r);
+        if(width(r)>0&&height(r)>0)a->chamberScroll=layout(*a,width(r),height(r)).viewport.offset;
+        InvalidateRect(wnd,nullptr,FALSE);return 0;}
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{
         PAINTSTRUCT ps;HDC dc=BeginPaint(wnd,&ps);RECT r{};GetClientRect(wnd,&r);const int ww=width(r),hh=height(r);
@@ -755,8 +785,20 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
         if(w==VK_SPACE)a->apply(Action::Run);else if(w=='N')a->apply(Action::Step);else if(w=='R')a->apply(Action::Reset);
         else if(w==VK_ESCAPE){a->running=false;if(a->session.sequence())a->session.pauseSequence();a->message="Paused.";}else return DefWindowProcW(wnd,msg,w,p);
         InvalidateRect(wnd,nullptr,FALSE);return 0;
+    case WM_MOUSEWHEEL:{
+        POINT point{GET_X_LPARAM(p),GET_Y_LPARAM(p)};ScreenToClient(wnd,&point);
+        RECT r{};GetClientRect(wnd,&r);auto l=layout(*a,width(r),height(r));
+        if(contains(l.chamber,point.x,point.y)&&l.viewport.scrollable()){
+            a->chamberScroll=l.viewport.move(-GET_WHEEL_DELTA_WPARAM(w)*64/WHEEL_DELTA);
+            InvalidateRect(wnd,nullptr,FALSE);return 0;
+        }
+        return DefWindowProcW(wnd,msg,w,p);}
     case WM_LBUTTONDOWN:{
         int x=GET_X_LPARAM(p),y=GET_Y_LPARAM(p);RECT r{};GetClientRect(wnd,&r);auto l=layout(*a,width(r),height(r));
+        if(l.viewport.scrollable()&&(contains(l.chamberUp,x,y)||contains(l.chamberDown,x,y))){
+            a->chamberScroll=l.viewport.move(contains(l.chamberUp,x,y)?-80:80);
+            InvalidateRect(wnd,nullptr,FALSE);return 0;
+        }
         for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
             const auto layouts=processes::referenceLayouts(a->session.lab().reference());
             const auto* chosen=findLayout(layouts,layoutKind(b.action));
@@ -769,8 +811,8 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
             }
         }else if(sampleAction(b.action)&&a->session.lab().tick()>0){a->running=false;if(MessageBoxW(wnd,L"Start a fresh specimen? Save the current experiment first if needed.",L"Replace trial",MB_OKCANCEL|MB_ICONQUESTION)==IDOK)a->apply(b.action);}else a->apply(b.action);break;}
         if(auto f=a->session.field()){
-            auto m=fieldMap(l.chamber,*f);
-            if(contains(m,x,y)){
+            auto m=fieldMap(l.chamberContent,*f);
+            if(contains(l.chamberClip,x,y)&&contains(m,x,y)){
                 auto spec=f->spec;const int span=int(spec.radius)*2+1;
                 const int xx=(x-m.left)*span/width(m)-int(spec.radius),yy=(y-m.top)*span/height(m)-int(spec.radius);
                 if(xx*xx+yy*yy<=int(spec.radius*spec.radius)){
