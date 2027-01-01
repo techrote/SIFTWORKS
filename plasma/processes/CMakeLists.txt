@@ -173,3 +173,10 @@ add_executable(siftworks-plasma-picture-change-components-check tests/picture_ch
 target_link_libraries(siftworks-plasma-picture-change-components-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-picture-change-components COMMAND siftworks-plasma-picture-change-components-check)
 set_tests_properties(siftworks-plasma-picture-change-components PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture change components PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Independent mixed-colour DSU oracle, reversal and maximum legal picture extent.
+add_executable(siftworks-plasma-picture-component-qa-check tests/picture_component_qa.cpp)
+target_link_libraries(siftworks-plasma-picture-component-qa-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-component-qa COMMAND siftworks-plasma-picture-component-qa-check)
+set_tests_properties(siftworks-plasma-picture-component-qa PROPERTIES PASS_REGULAR_EXPRESSION "Independent virtual connected-picture topology PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
