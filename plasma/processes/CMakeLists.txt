@@ -167,3 +167,9 @@ add_executable(siftworks-plasma-picture-change-check tests/picture_change_rectan
 target_link_libraries(siftworks-plasma-picture-change-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-picture-change COMMAND siftworks-plasma-picture-change-check)
 set_tests_properties(siftworks-plasma-picture-change PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture change rectangles PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Connected net colour-change components; exact snapshot grouping, not history.
+add_executable(siftworks-plasma-picture-change-components-check tests/picture_change_components_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-change-components-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-change-components COMMAND siftworks-plasma-picture-change-components-check)
+set_tests_properties(siftworks-plasma-picture-change-components PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture change components PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
