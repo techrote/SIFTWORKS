@@ -112,7 +112,11 @@ struct App {
                 editRegions=false;message="Split edit requires three adjacent regions. Choose thirds explicitly; current windows retained.";
             }else message=editRegions?"Click nearest boundary on the reference image to adjust region split.":"Region edit off.";break;
         case Action::Compare:compareEtched=!compareEtched;break;
-        case Action::Detail:if(session.afterEtch()){detail=(detail+1)%workflowDetailCount;message="Regional view: "+std::string(workflowDetailName(detail));}else message="Freeze after etch to inspect details.";break;
+        case Action::Detail:if(session.afterEtch()){
+            detail=(detail+1)%workflowDetailCount;
+            message="Regional view: "+std::string(workflowDetailName(detail));
+            if(detail==workflowAccess||detail==workflowClosure)message+=" | Orthogonal Empty paths to top image edge; virtual cells only, not physical porosity.";
+        }else message="Freeze after etch to inspect details.";break;
         case Action::Run:
             editMask=false;editRegions=false;
             if(session.sequence()){
@@ -1167,8 +1171,8 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
     }
     return DefWindowProcW(wnd,msg,w,p);
 }
-bool capture(const App& a,const char* path){
-    const int w=1200,h=795;BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=w;bi.bmiHeader.biHeight=-h;
+bool capture(const App& a,const char* path,int w=1200,int h=795){
+    BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=w;bi.bmiHeader.biHeight=-h;
     bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;bi.bmiHeader.biCompression=BI_RGB;
     HDC dc=CreateCompatibleDC(nullptr);void* bits=nullptr;auto bmp=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,nullptr,0);
     if(!dc||!bmp||!bits){if(bmp)DeleteObject(bmp);if(dc)DeleteDC(dc);return false;}
@@ -1181,6 +1185,53 @@ bool capture(const App& a,const char* path){
 // Bounded native control/layout witness. The modeless test dialogs omit
 // WS_VISIBLE and never receive human input. No foreground interaction.
 
+int workflowAccessUiWitness(){
+    unsigned checks=0;
+    auto check=[&](bool ok,const char* why){++checks;if(!ok)throw std::runtime_error(why);};
+    try {
+        App a;
+        auto saved=[&](){std::ostringstream s;a.session.save(s);return s.str();};
+        const auto fresh=saved();a.apply(Action::Detail);
+        check(a.detail==allWorkflowMaterials&&a.message.find("Freeze")!=std::string::npos&&saved()==fresh,"fresh refusal");
+        check(a.session.authorGallery(examples::GalleryDrawing{{5,3,3,true},{7,4,4,false}}),"author gallery");
+        for(int i=0;i<4;++i)a.apply(Action::Step);
+        a.apply(Action::Checkpoint);check(bool(a.session.afterEtch()),"freeze");
+        const int w=1144,h=736;
+        auto l=layout(a,w,h);
+        // Real content and text layout of the ordinary Next detail route, with
+        // the same font/rendering as the Win32 application. No visible window.
+        HDC dc=CreateCompatibleDC(nullptr);check(dc!=nullptr,"native DC");
+        auto font=CreateFontA(-15,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,"Segoe UI");
+        auto old=SelectObject(dc,font);
+        auto measure=[&](const std::string& line){SIZE size{};return GetTextExtentPoint32A(dc,line.data(),int(line.size()),&size)&&size.cx<=width(l.readouts)-24;};
+        auto choose=[&](unsigned target){
+            for(unsigned i=0;i<workflowDetailCount&&a.detail!=target;++i)a.apply(Action::Detail);
+            check(a.detail==target&&measure(a.message),"normal detail cycle and readable caveat");
+            for(const auto& row:a.readouts.workflow(a.session))check(measure(workflowLine(row,target)),"row fits compact client");
+        };
+        const auto prepared=saved();choose(workflowAccess);choose(workflowClosure);
+        for(const auto& r:a.session.workflow())check(!r.voidAccess.closedByCoating&&!r.voidAccess.openFilled&&!r.voidAccess.enclosedFilled,"no-addition control");
+        check(capture(a,"plasma-void-access-before.bmp",w,h)&&saved()==prepared,"negative render nonmutating");
+        a.apply(Action::Film);for(int i=0;i<12;++i)a.apply(Action::Step);
+        std::uint64_t closed=0,film=0;
+        for(const auto& r:a.session.workflow()){closed+=r.voidAccess.closedByCoating;film+=r.newFilm;}
+        check(closed>0&&film==a.session.lab().ledger().acceptedFilm&&a.session.lab().balanced(),"actual committed closure");
+        const auto complete=saved();choose(workflowAccess);
+        check(capture(a,"plasma-void-access-counts.bmp",w,h),"native access capture");
+        choose(workflowClosure);check(capture(a,"plasma-void-access-closure.bmp",w,h),"native closure capture");
+        check(saved()==complete,"inspection nonmutating");
+        std::ostringstream before;writeWorkflowReport(a.session,before);
+        bool legacy=true;std::istringstream in(complete);a.session=Session::load(in,legacy);
+        std::ostringstream after;writeWorkflowReport(a.session,after);
+        check(!legacy&&saved()==complete&&before.str()==after.str(),"exact saved report and reload");
+        // Existing detail cycle returns to All materials without invalid index.
+        a.apply(Action::Detail);check(a.detail==allWorkflowMaterials&&saved()==complete,"wrap detail");
+        SelectObject(dc,old);DeleteObject(font);DeleteDC(dc);
+        std::ofstream o("plasma-void-access-ui-witness.txt");o<<"PASS "<<checks<<" native checks; compact "<<w<<"x"<<h<<"; actual removed/film/still-Empty newly closed "
+            <<a.session.lab().ledger().acceptedEtch<<"/"<<film<<"/"<<closed<<"\n";
+        return o?0:1;
+    }catch(const std::exception& e){std::ofstream o("plasma-void-access-ui-witness.txt");o<<"FAIL "<<checks<<" "<<e.what()<<"\n";return 1;}
+}
 int pictureChangesWitness(){
     App a;unsigned assertions=0,changed=0,removed=0,added=0,replaced=0;
     auto check=[&](bool ok,const char* msg){++assertions;if(!ok)throw std::runtime_error(msg);};
@@ -1616,6 +1667,7 @@ int witness(){
 
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){
+    if(std::wstring(command).find(L"--workflow-access-ui-witness")!=std::wstring::npos)return workflowAccessUiWitness();
     if(std::wstring(command).find(L"--picture-components-ui-witness")!=std::wstring::npos)return pictureComponentsUiWitness();
     if(std::wstring(command).find(L"--picture-changes-witness")!=std::wstring::npos)return pictureChangesWitness();
     if(std::wstring(command).find(L"--picture-edges-witness")!=std::wstring::npos)return pictureEdgesWitness();
