@@ -180,3 +180,8 @@ target_link_libraries(siftworks-plasma-picture-component-qa-check PRIVATE siftwo
 add_test(NAME siftworks-plasma-picture-component-qa COMMAND siftworks-plasma-picture-component-qa-check)
 set_tests_properties(siftworks-plasma-picture-component-qa PROPERTIES PASS_REGULAR_EXPRESSION "Independent virtual connected-picture topology PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
 
+# Explicit three-checkpoint fictional palette recurrence, not process history.
+add_executable(siftworks-plasma-picture-triptych-check tests/picture_triptych_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-triptych-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-triptych COMMAND siftworks-plasma-picture-triptych-check)
+set_tests_properties(siftworks-plasma-picture-triptych PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture triptych PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
