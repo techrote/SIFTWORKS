@@ -735,16 +735,30 @@ struct PictureDialog {
     std::array<HWND,8> fields{};
     HWND status=nullptr;
     HWND undo=nullptr,redo=nullptr;
-    HWND seedX=nullptr,seedY=nullptr,boundary=nullptr;
+    HWND seedX=nullptr,seedY=nullptr,boundary=nullptr,clipboard=nullptr,pasteRule=nullptr;
     std::optional<examples::FreshPicturePreview> preview;
 };
 void updatePictureDraft(HWND wnd,PictureDialog& d){
     d.preview=d.draft.preview();
-    const auto text=d.preview?std::to_string(d.preview->strokes.size())+(d.draft.hasBucket()?" edits / ":" strokes / ")+
+    const auto text=d.preview?std::to_string(d.preview->strokes.size())+(d.draft.hasNonStencil()?" edits / ":" strokes / ")+
         std::to_string(d.preview->changedCoordinates)+" changed / "+std::to_string(d.draft.redoCount())+" redo (draft only)":"Invalid draft.";
     SetWindowTextA(d.status,text.c_str());
     EnableWindow(d.undo,d.draft.canUndo());EnableWindow(d.redo,d.draft.canRedo());
     InvalidateRect(wnd,nullptr,FALSE);
+}
+std::optional<std::string> pictureClipboardText(HWND ctrl){
+    int n=GetWindowTextLengthW(ctrl);
+    if(n<1||std::size_t(n)>examples::pictureClipboardMaxBytes)return {};
+    std::wstring buf(std::size_t(n)+1,L'\0');
+    if(GetWindowTextW(ctrl,buf.data(),n+1)!=n)return {};
+    std::string text;text.reserve(n);
+    for(int i=0;i<n;++i){if(buf[i]>127||buf[i]==0)return {};text+=char(buf[i]);}
+    return text;
+}
+void setPictureClipboardText(HWND ctrl,const std::string& text){
+    std::string native;native.reserve(text.size());
+    for(char c:text){if(c=='\n')native+='\r';native+=c;}
+    SetWindowTextA(ctrl,native.c_str());
 }
 INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
     auto* d=reinterpret_cast<PictureDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
@@ -774,6 +788,20 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         d->seedY=authorControl(wnd,"EDIT","0",ES_AUTOHSCROLL|WS_TABSTOP,135,185,40,17,309);
         d->boundary=authorControl(wnd,"BUTTON","Allow boundary",BS_AUTOCHECKBOX|WS_TABSTOP,180,185,87,17,310);
         authorControl(wnd,"BUTTON","Add bucket",BS_PUSHBUTTON|WS_TABSTOP,275,185,80,19,333);
+        authorControl(wnd,"STATIC","Palette text only. Copy all or X/Y/W/H crop; paste using X/Y.",SS_LEFT,10,211,345,12);
+        RECT clipBox{10,225,355,271};MapDialogRect(wnd,&clipBox);
+        d->clipboard=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_MULTILINE|ES_AUTOVSCROLL|ES_AUTOHSCROLL|WS_HSCROLL|WS_VSCROLL|WS_TABSTOP,
+            clipBox.left,clipBox.top,width(clipBox),height(clipBox),wnd,reinterpret_cast<HMENU>(311),GetModuleHandleW(nullptr),nullptr);
+        SendMessageW(d->clipboard,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);
+        SendMessageW(d->clipboard,EM_SETLIMITTEXT,examples::pictureClipboardMaxBytes,0);
+        authorControl(wnd,"BUTTON","Copy all",BS_PUSHBUTTON|WS_TABSTOP,10,275,62,19,334);
+        authorControl(wnd,"BUTTON","Copy crop",BS_PUSHBUTTON|WS_TABSTOP,76,275,68,19,335);
+        d->pasteRule=authorControl(wnd,"COMBOBOX","",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,148,275,79,75,312);
+        for(const char* v:{"Replace","Skip empty","Into empty"})SendMessageA(d->pasteRule,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(v));
+        SendMessageW(d->pasteRule,CB_SETCURSEL,0,0);
+        authorControl(wnd,"BUTTON","Stamp text",BS_PUSHBUTTON|WS_TABSTOP,231,275,62,19,336);
+        authorControl(wnd,"BUTTON","New ref",BS_PUSHBUTTON|WS_TABSTOP,297,275,58,19,337);
+        authorControl(wnd,"STATIC","Copy/paste text manually. New ref stages replacement, then Accept fresh.",SS_LEFT,10,298,345,12);
         updatePictureDraft(wnd,*d);return TRUE;
     }
     if(!d)return FALSE;
@@ -800,7 +828,7 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
     case 330:{
         auto r=pictureStroke(authorText(d->fields[0]),authorText(d->fields[1]),authorText(d->fields[2]),
             authorText(d->fields[3]),authorText(d->fields[4]),authorText(d->fields[5]),authorText(d->fields[6]),
-            authorText(d->fields[7]),d->draft.source());
+            authorText(d->fields[7]),d->preview->picture);
         if(!r||!d->draft.add(*r)){SetWindowTextA(d->status,"Invalid stroke; existing draft retained.");return TRUE;}
         updatePictureDraft(wnd,*d);return TRUE;
     }
@@ -808,7 +836,7 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         const bool allow=SendMessageW(d->boundary,BM_GETCHECK,0,0)==BST_CHECKED;
         SendMessageW(d->boundary,BM_SETCHECK,BST_UNCHECKED,0);
         auto op=pictureBucket(authorText(d->fields[1]),authorText(d->fields[2]),authorText(d->fields[3]),
-            authorText(d->fields[4]),authorText(d->seedX),authorText(d->seedY),authorText(d->fields[5]),allow,d->draft.source());
+            authorText(d->fields[4]),authorText(d->seedX),authorText(d->seedY),authorText(d->fields[5]),allow,d->preview->picture);
         if(!op){SetWindowTextA(d->status,"Invalid bucket; draft retained.");return TRUE;}
         auto p=d->draft.bucketPreview(*op);
         if(p.status==examples::BucketStatus::Boundary){
@@ -816,6 +844,31 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
             SetWindowTextA(d->status,status.c_str());return TRUE;
         }
         if(!d->draft.addBucket(*op)){SetWindowTextA(d->status,"Invalid, same-colour or full draft; unchanged.");return TRUE;}
+        updatePictureDraft(wnd,*d);return TRUE;
+    }
+    case 334:case 335:{
+        std::optional<examples::PictureRect> crop;
+        if(LOWORD(wp)==335){
+            auto x=authoringNumber(authorText(d->fields[1]),0,512),y=authoringNumber(authorText(d->fields[2]),0,512);
+            auto w=authoringNumber(authorText(d->fields[3]),1,512),h=authoringNumber(authorText(d->fields[4]),1,512);
+            if(!x||!y||!w||!h){SetWindowTextA(d->status,"Invalid crop; text and draft retained.");return TRUE;}
+            crop=examples::PictureRect{int(*x),int(*y),int(*w),int(*h)};
+        }
+        auto text=d->draft.copyClipboard(crop);
+        if(!text){SetWindowTextA(d->status,"Invalid crop; text and draft retained.");return TRUE;}
+        setPictureClipboardText(d->clipboard,*text);
+        SetWindowTextA(d->status,"Palette text copied to text box; draft unchanged.");return TRUE;
+    }
+    case 336:case 337:{
+        auto text=pictureClipboardText(d->clipboard);
+        const bool fresh=LOWORD(wp)==337;
+        auto x=fresh?std::optional<unsigned>(0):authoringNumber(authorText(d->fields[1]),0,512);
+        auto y=fresh?std::optional<unsigned>(0):authoringNumber(authorText(d->fields[2]),0,512);
+        auto rule=SendMessageW(d->pasteRule,CB_GETCURSEL,0,0);
+        if(!text||!x||!y||rule<0||rule>2||
+            !d->draft.addClipboard({std::move(*text),int(*x),int(*y),static_cast<examples::MotifPaste>(rule),fresh})){
+            SetWindowTextA(d->status,"Invalid, no-op or out-of-bounds picture text; draft retained.");return TRUE;
+        }
         updatePictureDraft(wnd,*d);return TRUE;
     }
     case 331:d->draft.undo();updatePictureDraft(wnd,*d);return TRUE;
@@ -833,7 +886,7 @@ void pictureAction(HWND wnd,App& a){
     a.running=false;
     auto draft=FreshPictureDraft::begin(a.session);
     if(!draft){a.message="Fresh undamaged tick-zero picture required; worked trial retained.";return;}
-    PictureDialog edit{std::move(*draft)};NativeAuthorTemplate t;t.dialog.cy=211;
+    PictureDialog edit{std::move(*draft)};NativeAuthorTemplate t;t.dialog.cy=316;
     const auto outcome=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,pictureProc,
                                                reinterpret_cast<LPARAM>(&edit));
     if(outcome!=IDOK){a.message="Picture draft cancelled; specimen unchanged.";return;}
@@ -1087,7 +1140,7 @@ bool capture(const App& a,const char* path){
 int pictureBucketWitness(){
     Session s;const auto before=pictureSnapshot(s);
     auto draft=FreshPictureDraft::begin(s);if(!draft)return 61;
-    PictureDialog data{std::move(*draft)};NativeAuthorTemplate t;t.dialog.cy=211;
+    PictureDialog data{std::move(*draft)};NativeAuthorTemplate t;t.dialog.cy=316;
     HWND w=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,nullptr,pictureProc,reinterpret_cast<LPARAM>(&data));
     if(!w)return 62;
     auto finish=[&](int code){DestroyWindow(w);return code;};
@@ -1118,6 +1171,50 @@ int pictureBucketWitness(){
     if(!data.draft.accept(s,true)||s.lab().reference().cells!=painted.cells)return finish(71);
     std::ofstream out("plasma-picture-bucket-witness.txt");out<<"Hidden Win32 native bucket controls, boundary refusal, per-edit override reset, mixed history undo/redo, unchanged source and canonical accept passed.\n";
     return finish(out?0:72);
+}
+int pictureClipboardWitness(){
+    Session s;auto before=pictureSnapshot(s);
+    auto draft=FreshPictureDraft::begin(s);if(!draft)return 81;
+    PictureDialog data{std::move(*draft)};NativeAuthorTemplate t;t.dialog.cy=316;
+    HWND w=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,nullptr,pictureProc,reinterpret_cast<LPARAM>(&data));
+    if(!w)return 82;
+    auto finish=[&](int code){DestroyWindow(w);return code;};
+    if(IsWindowVisible(w))return finish(83);
+    RECT client{};GetClientRect(w,&client);
+    for(int id:{311,312,334,335,336,337}){
+        HWND c=GetDlgItem(w,id);RECT r{};if(!c||!GetWindowRect(c,&r))return finish(84);
+        POINT a{r.left,r.top},b{r.right,r.bottom};ScreenToClient(w,&a);ScreenToClient(w,&b);
+        if(a.x<0||a.y<0||b.x>client.right||b.y>client.bottom)return finish(85);
+    }
+    SendMessageW(w,WM_COMMAND,334,0);
+    auto full=pictureClipboardText(data.clipboard);
+    if(!full||examples::decodePictureClipboard(*full)->cells!=data.draft.source().cells)return finish(86);
+    SendMessageW(w,WM_COMMAND,335,0);
+    auto crop=pictureClipboardText(data.clipboard);
+    if(!crop||examples::decodePictureClipboard(*crop)->cells.size()!=1)return finish(87);
+    SetWindowTextW(data.clipboard,L"SIFTWORKS-PICTURE 1\r\n2 1\r\nGF\r\n");
+    SendMessageW(w,WM_COMMAND,336,0);
+    if(!data.draft.canUndo()||data.preview->picture.at(0,0)!=Material::GaN||
+        data.preview->picture.at(1,0)!=Material::Film||pictureSnapshot(s)!=before)return finish(88);
+    auto stamped=data.preview->picture;
+    SendMessageW(w,WM_COMMAND,331,0);
+    SetWindowTextW(data.clipboard,L"SIFTWORKS-PICTURE 1\r\n1 1\r\n\xff27\r\n");
+    SendMessageW(w,WM_COMMAND,337,0);
+    if(data.draft.canUndo()||!data.draft.canRedo())return finish(89);
+    SendMessageW(w,WM_COMMAND,332,0);
+    if(data.preview->picture!=stamped)return finish(90);
+    SetWindowTextW(data.clipboard,L"SIFTWORKS-PICTURE 1\r\n2 2\r\n.I\r\nFS\r\n");
+    SendMessageW(w,WM_COMMAND,337,0);
+    if(data.preview->picture.width!=2||data.preview->picture.height!=2||pictureSnapshot(s)!=before)return finish(91);
+    auto replacement=data.preview->picture;
+    SendMessageW(w,WM_COMMAND,331,0);
+    if(data.preview->picture!=stamped)return finish(92);
+    SendMessageW(w,WM_COMMAND,332,0);
+    if(data.preview->picture!=replacement||!data.draft.accept(s,true)||
+        s.lab().reference().cells!=replacement.cells||s.lab().tick()!=0||s.regions().size()!=1)return finish(93);
+    std::ofstream out("plasma-picture-clipboard-witness.txt");
+    out<<"Hidden Win32 palette text controls, strict Unicode refusal, crop, stamp, replacement, mixed history and fresh canonical acceptance passed.\n";
+    return finish(out?0:94);
 }
 int authoringWitness(){
     auto controlsFit=[](HWND wnd,AuthoringDialog& data){
@@ -1297,6 +1394,7 @@ int witness(){
 
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){
+    if(std::wstring(command).find(L"--picture-clipboard-witness")!=std::wstring::npos)return pictureClipboardWitness();
     if(std::wstring(command).find(L"--picture-bucket-witness")!=std::wstring::npos)return pictureBucketWitness();
     if(std::wstring(command).find(L"--authoring-witness")!=std::wstring::npos)return authoringWitness();
     if(std::wstring(command).find(L"--witness")!=std::wstring::npos)return witness();

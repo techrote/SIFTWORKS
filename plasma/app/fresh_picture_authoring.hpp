@@ -58,6 +58,8 @@ public:
     const auto& operations()const{return operations_;}
     bool hasBucket()const{return std::any_of(operations_.begin(),operations_.end(),
         [](const auto& op){return std::holds_alternative<examples::BucketFill>(op);});}
+    bool hasNonStencil()const{return std::any_of(operations_.begin(),operations_.end(),
+        [](const auto& op){return !std::holds_alternative<examples::PictureStroke>(op);});}
     examples::BucketPreview bucketPreview(const examples::BucketFill& op)const{
         auto p=preview();if(!p)return {};
         return examples::previewFreshBucket(p->picture,op);
@@ -68,8 +70,19 @@ public:
         operations_.push_back(op);redo_.clear();return true;
     }
     bool add(examples::PictureStroke r){
-        if(operations_.size()>=examples::maxPictureStrokes||!examples::validPictureStroke(source_,r))return false;
+        auto p=preview();if(!p||operations_.size()>=examples::maxPictureStrokes||!examples::validPictureStroke(p->picture,r))return false;
         operations_.push_back(r);redo_.clear();return true;
+    }
+    std::optional<std::string> copyClipboard(std::optional<examples::PictureRect> crop={})const{
+        auto p=preview();if(!p)return {};
+        return crop?examples::encodePictureClipboard(p->picture,*crop):examples::encodePictureClipboard(p->picture);
+    }
+    bool addClipboard(ClipboardEdit edit){
+        if(operations_.size()>=examples::maxPictureStrokes||edit.text.size()>examples::pictureClipboardMaxBytes)return false;
+        const auto p=preview();if(!p)return false;
+        PictureOperation op=std::move(edit);
+        if(!previewPictureOperations(p->picture,std::span(&op,1)))return false;
+        operations_.push_back(std::move(op));redo_.clear();return true;
     }
     bool canUndo()const{return !operations_.empty();}
     bool canRedo()const{return !redo_.empty();}
