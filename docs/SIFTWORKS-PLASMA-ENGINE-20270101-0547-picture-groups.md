@@ -1,0 +1,11 @@
+# Native Changes view: snapshot group census and hover
+
+Continuation of the already-admitted fictional picture rectangle overlay. Engine app only; the process-owned grouping algorithm and its CMake/tests are unchanged.
+
+- Changes [C] keeps the existing red removal/cyan addition/gold replacement overlay; its read-only summary now counts **distinct** snapshot groups intersecting the active windows. A group spanning two windows is counted once, not split by the omitted interval.
+- On a changed live pixel, hover now reports the snapshot-local group ID and full-picture addition/removal/replacement cell totals. Hovering the omitted span still reports outside measurement windows, not a group. This is endpoint picture connectivity only; it is not history, defect detection, physical persistence, calibration, or a real-equipment measurement.
+- The grouping observer shares the existing lab-revision/window cache. Pending preview is excluded and its label updates without a rebuild; changing windows or a committed snapshot invalidates the cache. No session state or save-format changes.
+
+On DevRig, compiled only the changed Win32 translation unit with MSVC 19.x x64 against retained native objects from the preceding qualified engine build. Exact remote app preimages and current grouping header verified with Git object hash. Ran the hidden native `--picture-components-ui-witness` (no interactive foreground): **25 checks passed**, with 5 whole-picture groups, a selected full group #4 containing 48 additions, and 40 changed cells in two separate selected columns corresponding to **one** unique group. The omitted column refused hover, native summary and actual mouse-to-cell hover captures (1200x795 GDI) were visually inspected, and both texts fit. The witness also checks pending exclusion, cache stability, bounds refusal, exact save/reopen and reset without observer mutation. It is a new targeted witness, not a rerun of the previous pixel matrix. No new physical process claim; no real machinery or recipes.
+
+Current source base: 04fdc8b1f3961172bf099a17fa19191844875474. Files are app/windows.cpp and app/picture_change_inspection.hpp plus this journal. Native executable and screenshots remain private evidence; no generated binaries or screenshots committed.

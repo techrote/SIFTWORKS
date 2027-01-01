@@ -136,7 +136,7 @@ struct App {
         case Action::PictureChanges:
             pictureChanges.toggle();
             if(pictureChanges.enabled()){pairedPictures.clear();if(filmPatches.enabled())filmPatches.toggle();}
-            message=pictureChanges.enabled()?"Committed colour changes in active windows; hover live cells for original -> live.":"Picture change view off.";
+            message=pictureChanges.enabled()?"Committed colour changes in active windows; hover a live cell for its whole snapshot group.":"Picture change view off.";
             break;
         case Action::Endpoint:running=false;editMask=false;
             try{auto e=session.runPolishEndpoint();message=std::string(e.reached?"Endpoint reached: ":"Endpoint not reached: ")+std::to_string(e.accepted)+" / "+std::to_string(e.target)+" cells; emitted "+std::to_string(e.emitted)+".";}catch(const std::exception& e){message=e.what();}break;
@@ -1262,6 +1262,76 @@ int pictureChangesWitness(){
     }catch(const std::exception& e){std::ofstream out("plasma-picture-changes-witness.txt");out<<"FAIL "<<assertions<<" "<<e.what()<<"\n";return 1;}
 }
 
+
+int pictureComponentsUiWitness(){
+    App a;unsigned assertions=0;
+    auto check=[&](bool ok,const char* msg){++assertions;if(!ok)throw std::runtime_error(msg);};
+    auto save=[&](){std::ostringstream s;a.session.save(s);return s.str();};
+    try{
+        a.session.sample(Sample::Coating);check(a.session.select(Mode::ALD),"fictional surface mode");
+        a.apply(Action::PictureChanges);
+        check(a.pictureChanges.view(a.session)!=nullptr&&a.pictureChanges.visibleGroups()==0,"fresh group census");
+        const auto freshBuild=a.pictureChanges.builds();
+        a.apply(Action::Step);check(a.session.pendingSurface()!=nullptr,"actual pending arm");
+        check(a.pictureChanges.view(a.session)!=nullptr&&a.pictureChanges.visibleGroups()==0&&a.pictureChanges.builds()==freshBuild,"pending excluded without component rebuild");
+        check(a.pictureChanges.summary().find("pending excluded")!=std::string::npos,"pending copy");
+        for(int i=0;i<3;++i)a.apply(Action::Step);
+        check(!a.session.pendingSurface()&&a.pictureChanges.view(a.session)!=nullptr,"committed arm");
+        const auto& sec=a.session.lab().section();
+        const auto& ref=a.session.lab().reference();
+        const auto total=a.pictureChanges.visibleGroups();
+        check(total>0,"native committed groups");
+        processes::PictureChangeComponent selected{};int xl=-1,yl=-1,xr=-1,yr=-1;
+        for(int y=0;y<sec.height;++y)for(int x=0;x<sec.width;++x)
+            if(auto* g=a.pictureChanges.groupAt(x,y);g&&g->right-g->left>=3&&g->counts.total()>selected.counts.total())selected=*g;
+        check(selected.id!=0,"span for separated windows");
+        for(int y=0;y<sec.height;++y){
+            if(auto* g=a.pictureChanges.groupAt(selected.left,y);g&&g->id==selected.id){xl=selected.left;yl=y;}
+            if(auto* g=a.pictureChanges.groupAt(selected.right-1,y);g&&g->id==selected.id){xr=selected.right-1;yr=y;}
+        }
+        check(xl>=0&&xr>xl+1,"actual endpoints");
+        check(a.session.setRegions({{xl,xl+1},{xr,xr+1}}),"select two separated columns");
+        const auto clippedSave=save();
+        const auto clippedBuild=a.pictureChanges.builds();
+        check(a.pictureChanges.view(a.session)!=nullptr&&a.pictureChanges.builds()==clippedBuild+1,"window invalidates cache exactly once");
+        const auto* first=a.pictureChanges.groupAt(xl,yl);const auto* last=a.pictureChanges.groupAt(xr,yr);
+        check(first&&last&&*first==selected&&*last==selected,"snapshot identity and full counts across omitted columns");
+        check(a.pictureChanges.groupAt(xl+1,yl)==nullptr,"gap refuses group hover");
+        check(a.pictureChanges.detail(ref,sec,xl+1,yl).find("outside measurement windows")!=std::string::npos,"gap copy");
+        std::vector<std::uint32_t> ids;
+        std::uint64_t touched=0;
+        for(int y=0;y<sec.height;++y)for(int x:{xl,xr})if(auto* group=a.pictureChanges.groupAt(x,y)){
+            ++touched;
+            if(std::find(ids.begin(),ids.end(),group->id)==ids.end())ids.push_back(group->id);
+        }
+        check(touched>ids.size()&&a.pictureChanges.visibleGroups()==ids.size(),"dedup visible groups, not cells or per-window sum");
+        check(a.pictureChanges.summary().find("groups in windows "+std::to_string(ids.size()))!=std::string::npos,"aggregate readout");
+        const auto detail=a.pictureChanges.detail(ref,sec,xl,yl);
+        check(detail.find("snapshot group #"+std::to_string(selected.id))!=std::string::npos&&detail.find("whole: +"+std::to_string(selected.counts.additions))!=std::string::npos,"whole component hover copy");
+        check(a.pictureChanges.groupAt(-1,yl)==nullptr&&a.pictureChanges.groupAt(sec.width,yl)==nullptr,"bounds refusal");
+        check(capture(a,"plasma-components-summary.bmp"),"native summary render");
+        const auto l=layout(a,1200,795);
+        a.mouseX=l.currentImage.left+(2*xl+1)*width(l.currentImage)/(2*sec.width);
+        a.mouseY=l.currentImage.top+(2*yl+1)*height(l.currentImage)/(2*sec.height);
+        check((a.mouseX-l.currentImage.left)*sec.width/width(l.currentImage)==xl&&
+              (a.mouseY-l.currentImage.top)*sec.height/height(l.currentImage)==yl,"native hover mapping");
+        check(capture(a,"plasma-components-hover.bmp"),"native group hover render");
+        check(save()==clippedSave&&a.pictureChanges.builds()==clippedBuild+1,"render/readout exact non-mutating cache");
+        bool legacy=true;std::istringstream in(clippedSave);a.session=Session::load(in,legacy);
+        check(!legacy&&a.pictureChanges.view(a.session)!=nullptr&&a.pictureChanges.groupAt(xl,yl)&&*a.pictureChanges.groupAt(xl,yl)==selected&&save()==clippedSave,"reopened snapshot recomputed exactly");
+        a.apply(Action::PictureChanges);check(!a.pictureChanges.view(a.session)&&a.pictureChanges.groupAt(xl,yl)==nullptr,"overlay off");
+        a.apply(Action::PictureChanges);a.apply(Action::Reset);
+        check(a.pictureChanges.view(a.session)!=nullptr&&a.pictureChanges.visibleGroups()==0,"reset clears groups");
+        std::ofstream out("plasma-picture-components-ui-witness.txt");
+        out<<"PASS "<<assertions<<" native App/Win32 GDI checks, "<<total<<" whole-picture groups; "<<ids.size()
+            <<" unique groups across separated columns with "<<touched<<" changed cells; inspected snapshot group #"
+            <<selected.id<<" full additions/removals/replacements "<<selected.counts.additions<<'/'
+            <<selected.counts.removals<<'/'<<selected.counts.replacements
+            <<"; exact save/reopen and no mutation by observer. Fictional endpoint picture only.\n";
+        return out?0:2;
+    }catch(const std::exception& e){std::ofstream out("plasma-picture-components-ui-witness.txt");out<<"FAIL "<<assertions<<" "<<e.what()<<"\n";return 1;}
+}
+
 int pictureEdgesWitness(){
     App a;a.session.sample(Sample::Coating);if(!a.session.select(Mode::ALD))return 101;
     a.session.step();
@@ -1552,6 +1622,7 @@ int witness(){
 
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){
+    if(std::wstring(command).find(L"--picture-components-ui-witness")!=std::wstring::npos)return pictureComponentsUiWitness();
     if(std::wstring(command).find(L"--picture-changes-witness")!=std::wstring::npos)return pictureChangesWitness();
     if(std::wstring(command).find(L"--picture-edges-witness")!=std::wstring::npos)return pictureEdgesWitness();
     if(std::wstring(command).find(L"--picture-clipboard-witness")!=std::wstring::npos)return pictureClipboardWitness();
