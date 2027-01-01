@@ -670,9 +670,9 @@ void render(HDC dc,const App& a,int w,int h){
     }
     SelectObject(dc,old);DeleteObject(normal);DeleteObject(heading);
 }
-void fileAction(HWND wnd,App& a,bool save){
+void fileAction(HWND wnd,App& a,bool save,const wchar_t* title=nullptr){
     a.running=false;a.editMask=false;a.editRegions=false; wchar_t path[MAX_PATH]=L"";
-    OPENFILENAMEW d{};d.lStructSize=sizeof(d);d.hwndOwner=wnd;d.lpstrFilter=L"Plasma specimen (*.siftplasma)\0*.siftplasma\0All files\0*.*\0";
+    OPENFILENAMEW d{};d.lStructSize=sizeof(d);d.hwndOwner=wnd;d.lpstrFilter=a.pictureWorkspace?L"SIFTWORKS picture (*.siftplasma)\0*.siftplasma\0All files\0*.*\0":L"Plasma specimen (*.siftplasma)\0*.siftplasma\0All files\0*.*\0";d.lpstrTitle=title;
     d.lpstrFile=path;d.nMaxFile=MAX_PATH;d.lpstrDefExt=L"siftplasma";d.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
     if(!(save?GetSaveFileNameW(&d):GetOpenFileNameW(&d)))return;
     try{
@@ -944,6 +944,7 @@ struct PictureDialog {
     HWND seedX=nullptr,seedY=nullptr,boundary=nullptr,clipboard=nullptr,pasteRule=nullptr;
     std::optional<examples::FreshPicturePreview> preview;
     std::vector<PictureControlPlacement> positions;
+    bool beginnerSample=false;
 };
 constexpr int pictureDialogWidth=520,pictureDialogHeight=330;
 RECT pictureDialogMinimum(HWND wnd){
@@ -1169,7 +1170,7 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
     auto* d=reinterpret_cast<PictureDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
     if(msg==WM_INITDIALOG){
         d=reinterpret_cast<PictureDialog*>(lp);SetWindowLongPtrW(wnd,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
-        SetWindowTextA(wnd,"Fresh fictional colour picture");
+        SetWindowTextA(wnd,d->beginnerSample?"Lantern Valley - separate sample":"Fresh fictional colour picture");
         growPictureDialog(wnd);
         auto left=[&](const char* cls,const char* text,DWORD style,int x,int y,int w,int h,int id=0,bool bottom=false,bool grow=false){
             return drawingControl(wnd,*d,cls,text,style,x,y,w,h,id,false,bottom,grow);
@@ -1203,7 +1204,7 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         right("BUTTON","Add bucket",BS_PUSHBUTTON|WS_TABSTOP,0,272,194,17,333);
         right("BUTTON","Wrap selection...",BS_PUSHBUTTON|WS_TABSTOP,0,291,94,17,339);
         right("BUTTON","Canvas frame...",BS_PUSHBUTTON|WS_TABSTOP,98,291,96,17,338);
-        right("BUTTON","Accept fresh",BS_PUSHBUTTON|WS_TABSTOP,0,310,122,17,IDOK,true);
+        right("BUTTON",d->beginnerSample?"Keep sample...":"Accept fresh",BS_PUSHBUTTON|WS_TABSTOP,0,310,122,17,IDOK,true);
         right("BUTTON","Cancel",BS_PUSHBUTTON|WS_TABSTOP,126,310,68,17,IDCANCEL,true);
         d->status=left("STATIC","",SS_LEFT,10,226,296,13,0,true,true);
         left("STATIC","Palette text (optional): copy a selection or stamp using X/Y.",SS_LEFT,10,242,296,12,0,true,true);
@@ -1318,8 +1319,9 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
     case 332:d->draft.redo();updatePictureDraft(wnd,*d);return TRUE;
     case IDOK:
         if(!d->preview||!d->preview->changedCoordinates){SetWindowTextA(d->status,"No net edits to accept.");return TRUE;}
-        if(MessageBoxA(wnd,"Accept this drawing as a fresh toy picture? Default session state and thirds replace the current unworked setup.",
-                       "Confirm fresh fictional drawing",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK)return TRUE;
+        if(MessageBoxA(wnd,d->beginnerSample?"Keep this separate sample and choose a save file? Your current picture will not change.":
+                       "Accept this drawing as a fresh toy picture? Default session state and thirds replace the current unworked setup.",
+                       d->beginnerSample?"Confirm separate sample":"Confirm fresh fictional drawing",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK)return TRUE;
         EndDialog(wnd,IDOK);return TRUE;
     case IDCANCEL:EndDialog(wnd,IDCANCEL);return TRUE;
     }
@@ -1340,6 +1342,55 @@ void pictureAction(HWND wnd,App& a){
         a.message=a.pictureWorkspace?"Drawing accepted. Save it to keep a file.":"Fresh fictional picture loaded. New thirds; default toy state.";
     }catch(const std::exception& e){a.message=e.what();}
 }
+// An original fictional palette motif, built entirely from the same bounded
+// editable shape strokes. The caller supplies a NEW isolated local Session.
+std::optional<FreshPictureDraft> lanternValleyDraft(const Session& sample){
+    auto d=FreshPictureDraft::begin(sample);
+    if(!d||d->source().width!=96||d->source().height!=58)return {};
+    using Shape=examples::StencilShape;
+    auto add=[&](Shape shape,int x,int y,int w,int h,unsigned colour){
+        examples::PictureStroke stroke{x,y,w,h};
+        stroke.shape=shape;stroke.paint=static_cast<Material>(colour);
+        return d->add(stroke);
+    };
+    // Empty night sky, a crescent, stars, distant ridges, sheltered valley,
+    // mirrored lantern towers and a bright water reflection.
+    if(!add(Shape::Rectangle,0,0,96,58,0)||
+       !add(Shape::Ellipse,64,5,22,22,2)||!add(Shape::Ellipse,71,3,18,19,0)||
+       !add(Shape::Diamond,11,8,5,5,3)||!add(Shape::Diamond,30,4,3,3,4)||
+       !add(Shape::Diamond,48,14,5,5,3)||!add(Shape::Diamond,89,9,3,3,4)||
+       !add(Shape::Diamond,0,19,54,39,7)||!add(Shape::Diamond,42,20,54,38,7)||
+       !add(Shape::Ellipse,0,31,63,27,6)||!add(Shape::Ellipse,39,32,57,26,6)||
+       !add(Shape::Rectangle,0,49,96,9,5)||!add(Shape::Ellipse,7,43,55,15,5)||
+       !add(Shape::Ellipse,33,43,56,15,5)||!add(Shape::Diamond,39,38,18,20,4)||
+       !add(Shape::Rectangle,46,46,3,12,1)||
+       !add(Shape::Rectangle,19,26,7,18,1)||!add(Shape::Diamond,15,22,15,9,3)||
+       !add(Shape::Rectangle,21,29,3,5,2)||!add(Shape::Rectangle,21,36,3,4,2)||
+       !add(Shape::Rectangle,72,28,7,17,1)||!add(Shape::Diamond,68,24,15,9,3)||
+       !add(Shape::Rectangle,74,31,3,5,2)||!add(Shape::Rectangle,74,38,3,4,2)||
+       !add(Shape::Rectangle,17,47,12,2,2)||!add(Shape::Rectangle,69,48,12,2,2))return {};
+    return d;
+}
+bool editLanternValley(HWND wnd,Session& sample){
+    auto draft=lanternValleyDraft(sample);
+    if(!draft)return false;
+    PictureDialog edit{std::move(*draft)};edit.beginnerSample=true;
+    NativeAuthorTemplate t;t.dialog.cx=pictureDialogWidth;t.dialog.cy=pictureDialogHeight;
+    const auto outcome=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,pictureProc,reinterpret_cast<LPARAM>(&edit));
+    return outcome==IDOK&&edit.draft.accept(sample,true);
+}
+void beginnerSampleAction(HWND wnd,App& a){
+    try{
+        App sample;sample.pictureWorkspace=true;
+        if(!editLanternValley(wnd,sample.session)){a.message="Sample closed. Your current picture is unchanged.";return;}
+        // Existing explicit save chooser, but its only source is the local
+        // sample Session. Never assign, reset, or save the owner's active one.
+        fileAction(wnd,sample,true,L"Save Lantern Valley as a separate picture");
+        a.message=sample.message=="Picture saved. Open this file later."?
+            "Sample saved separately. Open it when you want; your current picture is unchanged.":
+            "Sample closed. Your current picture is unchanged.";
+    }catch(const std::exception& e){a.message=e.what();}
+}
 // A beginner guide only: no automatic edits, reset, or simulation steps.
 struct BeginnerGuideDialog {
     bool canDraw=false;
@@ -1358,12 +1409,13 @@ INT_PTR CALLBACK beginnerGuideProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         pictureThemeControl(wnd,"STATIC","Open the picture editor. X and Y choose where to start. W and H are the width and height of a shape; try 5 and 3. Choose a colour number, then Add stroke.",SS_LEFT,10,64,345,27,413);
         pictureThemeControl(wnd,"STATIC","3. Keep it only when you like it",SS_LEFT,10,94,345,13,414);
         pictureThemeControl(wnd,"STATIC","The preview changes first. Undo or Redo lets you try again. Accept fresh keeps the drawing; Cancel leaves the original alone. Save keeps a file you can Open later.",SS_LEFT,10,109,345,28,415);
-        pictureThemeControl(wnd,"STATIC",d->canDraw?"Ready to try. All other tools are optional; return to the full workspace whenever you like.":
-            "This picture cannot be edited as fresh. Save it or open a fresh picture first. Nothing will be reset here.",SS_LEFT,10,141,345,25,416);
-        d->draw=pictureThemeControl(wnd,"BUTTON","Edit picture...",BS_PUSHBUTTON|WS_TABSTOP,10,170,104,21,417);
-        pictureThemeControl(wnd,"BUTTON","Open saved...",BS_PUSHBUTTON|WS_TABSTOP,119,170,85,21,418);
-        pictureThemeControl(wnd,"BUTTON","Save current...",BS_PUSHBUTTON|WS_TABSTOP,209,170,83,21,419);
-        pictureThemeControl(wnd,"BUTTON","Close",BS_PUSHBUTTON|WS_TABSTOP,297,170,58,21,IDCANCEL);
+        pictureThemeControl(wnd,"STATIC",d->canDraw?"Try sample opens an editable Lantern Valley example separately. Your own picture stays unchanged.":
+            "This picture cannot be edited as fresh. Try sample is separate and never replaces your current picture.",SS_LEFT,10,141,345,25,416);
+        d->draw=pictureThemeControl(wnd,"BUTTON","Edit picture...",BS_PUSHBUTTON|WS_TABSTOP,10,170,75,21,417);
+        pictureThemeControl(wnd,"BUTTON","Try sample...",BS_PUSHBUTTON|WS_TABSTOP,89,170,78,21,420);
+        pictureThemeControl(wnd,"BUTTON","Open saved...",BS_PUSHBUTTON|WS_TABSTOP,171,170,70,21,418);
+        pictureThemeControl(wnd,"BUTTON","Save current...",BS_PUSHBUTTON|WS_TABSTOP,245,170,70,21,419);
+        pictureThemeControl(wnd,"BUTTON","Close",BS_PUSHBUTTON|WS_TABSTOP,319,170,36,21,IDCANCEL);
         EnableWindow(d->draw,d->canDraw);return TRUE;
     }
     if(!d)return FALSE;
@@ -1373,6 +1425,7 @@ INT_PTR CALLBACK beginnerGuideProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
     case 417:if(d->canDraw){d->selection=417;EndDialog(wnd,417);}return TRUE;
     case 418:d->selection=418;EndDialog(wnd,418);return TRUE;
     case 419:d->selection=419;EndDialog(wnd,419);return TRUE;
+    case 420:d->selection=420;EndDialog(wnd,420);return TRUE;
     case IDCANCEL:EndDialog(wnd,IDCANCEL);return TRUE;
     }
     return FALSE;
@@ -1386,6 +1439,7 @@ void beginnerGuideAction(HWND wnd,App& a){
     if(response!=guide.selection)return;
     if(response==417)pictureAction(wnd,a);
     else if(response==418||response==419)fileAction(wnd,a,response==419);
+    else if(response==420)beginnerSampleAction(wnd,a);
 }
 
 void galleryAction(HWND wnd,App& a){
