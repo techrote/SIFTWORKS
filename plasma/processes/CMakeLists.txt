@@ -197,3 +197,9 @@ add_executable(siftworks-plasma-film-overlap-check tests/film_patch_overlap_witn
 target_link_libraries(siftworks-plasma-film-overlap-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-film-overlap COMMAND siftworks-plasma-film-overlap-check)
 set_tests_properties(siftworks-plasma-film-overlap PROPERTIES PASS_REGULAR_EXPRESSION "Virtual film patch overlap PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Exact read-only vertical toy palette stack trace, selected absolute row bounds.
+add_executable(siftworks-plasma-picture-column-check tests/picture_column_trace_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-column-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-column COMMAND siftworks-plasma-picture-column-check)
+set_tests_properties(siftworks-plasma-picture-column PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture column trace PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
