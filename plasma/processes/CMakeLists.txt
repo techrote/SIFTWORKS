@@ -155,3 +155,9 @@ add_executable(siftworks-plasma-picture-clipboard-check tests/picture_clipboard_
 target_link_libraries(siftworks-plasma-picture-clipboard-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-picture-clipboard COMMAND siftworks-plasma-picture-clipboard-check)
 set_tests_properties(siftworks-plasma-picture-clipboard PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture clipboard PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Picture edge pair census; read-only canonical geometry, no process interpretation.
+add_executable(siftworks-plasma-picture-edge-check tests/picture_edge_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-edge-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-edge COMMAND siftworks-plasma-picture-edge-check)
+set_tests_properties(siftworks-plasma-picture-edge PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture edge census PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
