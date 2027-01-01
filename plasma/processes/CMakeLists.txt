@@ -227,3 +227,10 @@ add_executable(siftworks-plasma-fresh-picture-exchange-check tests/fresh_picture
 target_link_libraries(siftworks-plasma-fresh-picture-exchange-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-fresh-picture-exchange COMMAND siftworks-plasma-fresh-picture-exchange-check)
 set_tests_properties(siftworks-plasma-fresh-picture-exchange PROPERTIES PASS_REGULAR_EXPRESSION "Fictional picture exchange PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+
+# Fictional selected rectangle cyclic picture shift, with no process changes.
+add_executable(siftworks-plasma-picture-wrap-check tests/fresh_picture_wrap_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-wrap-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-wrap COMMAND siftworks-plasma-picture-wrap-check)
+set_tests_properties(siftworks-plasma-picture-wrap PROPERTIES PASS_REGULAR_EXPRESSION "Fictional picture wrapping PASS" FAIL_REGULAR_EXPRESSION "FAIL:")

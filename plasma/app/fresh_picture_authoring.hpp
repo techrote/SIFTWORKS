@@ -4,6 +4,7 @@
 #include "examples/fresh_picture_canvas.hpp"
 #include "examples/fresh_palette_remap.hpp"
 #include "examples/fresh_picture_exchange.hpp"
+#include "examples/fresh_picture_wrap.hpp"
 #include <string>
 #include <sstream>
 
@@ -139,6 +140,18 @@ public:
         if(!accepted||!accepted->changed)return false;
         auto text=examples::encodePictureClipboard(accepted->picture);
         return text&&addClipboard({std::move(*text),0,0,examples::MotifPaste::ReplaceAll,false});
+    }
+    // Reviewed cyclic shift is one same-size bounded picture stamp.
+    bool stagePictureWrap(const Section& reviewedSource,
+                          const examples::PictureWrapPreview& reviewed,
+                          const examples::PictureWrap& submitted){
+        const auto current=preview();
+        if(!current)return false;
+        auto accepted=examples::acceptFreshPictureWrap(reviewedSource,current->picture,reviewed,submitted);
+        if(!accepted||!accepted->changed)return false;
+        auto text=examples::encodePictureClipboard(accepted->picture,submitted.rect);
+        return text&&addClipboard({std::move(*text),submitted.rect.x,submitted.rect.y,
+            examples::MotifPaste::ReplaceAll,false});
     }
     bool canUndo()const{return !operations_.empty();}
     bool canRedo()const{return !redo_.empty();}
