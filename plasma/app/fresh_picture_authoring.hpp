@@ -2,6 +2,7 @@
 #pragma once
 #include "app/virtual_authoring.hpp"
 #include "examples/fresh_picture_canvas.hpp"
+#include "examples/fresh_palette_remap.hpp"
 #include <string>
 #include <sstream>
 
@@ -112,6 +113,19 @@ public:
            accepted->picture.cells==current->picture.cells)return false;
         auto text=examples::encodePictureClipboard(accepted->picture);
         return text&&addClipboard({std::move(*text),0,0,examples::MotifPaste::ReplaceAll,true});
+    }
+    // Reviewed simultaneous recolouring becomes one ordinary bounded palette
+    // stamp. This retains the existing edit history and fresh-reference guard.
+    bool stagePaletteRemap(const Section& reviewedSource,
+                           const examples::PaletteRemapPreview& reviewed,
+                           const examples::PaletteRemap& submitted){
+        const auto current=preview();
+        if(!current)return false;
+        auto accepted=examples::acceptFreshPaletteRemap(reviewedSource,current->picture,reviewed,submitted);
+        if(!accepted||!accepted->changed)return false;
+        auto text=examples::encodePictureClipboard(accepted->picture,submitted.rect);
+        return text&&addClipboard({std::move(*text),submitted.rect.x,submitted.rect.y,
+            examples::MotifPaste::ReplaceAll,false});
     }
     bool canUndo()const{return !operations_.empty();}
     bool canRedo()const{return !redo_.empty();}

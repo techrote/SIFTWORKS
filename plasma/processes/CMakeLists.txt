@@ -215,3 +215,9 @@ add_executable(siftworks-plasma-fresh-picture-canvas-check tests/fresh_picture_c
 target_link_libraries(siftworks-plasma-fresh-picture-canvas-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-fresh-picture-canvas COMMAND siftworks-plasma-fresh-picture-canvas-check)
 set_tests_properties(siftworks-plasma-fresh-picture-canvas PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture canvas PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Simultaneous fictional palette recolouring; reviewed fresh reference only.
+add_executable(siftworks-plasma-fresh-palette-check tests/fresh_palette_remap_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-palette-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-palette COMMAND siftworks-plasma-fresh-palette-check)
+set_tests_properties(siftworks-plasma-fresh-palette PROPERTIES PASS_REGULAR_EXPRESSION "Virtual palette remap PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
