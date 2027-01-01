@@ -1073,12 +1073,26 @@ void pictureColumnAction(HWND wnd,App& a){
 }
 struct MotifDialog {
     const Session& session;
-    HWND input{},report{};
+    HWND input{},report{},origin{};
 };
 void refreshMotif(MotifDialog& d){
     std::istringstream in(authorText(d.input));
     const auto result=pictureMotifText(d.session,in);
     const std::string message=result?*result:std::string("Motif refused. ")+motifUsage;
+    std::string crlf;for(char c:message){if(c=='\n')crlf+='\r';crlf+=c;}
+    SetWindowTextA(d.report,crlf.c_str());
+    SendMessageW(d.report,EM_SETSEL,0,0);SendMessageW(d.report,EM_SCROLLCARET,0,0);
+}
+void refreshMotifOrigin(MotifDialog& d){
+    std::istringstream bounds(authorText(d.input));std::ostringstream query;
+    int n=0,v=0;for(;n<8&&bounds>>v;++n)query<<v<<' ';
+    // Reuse the validated search bounds, regardless of its displayed page.
+    int page=0;std::string extra;bounds>>std::ws;
+    const bool valid=n==8&&(bounds.eof()||((bounds>>page)&&page>=0&&!(bounds>>extra)));
+    query<<authorText(d.origin);
+    std::istringstream in(query.str());
+    const auto result=valid?pictureMotifOriginText(d.session,in):std::nullopt;
+    const std::string message=result?*result:std::string("Origin refused. ")+motifOriginUsage;
     std::string crlf;for(char c:message){if(c=='\n')crlf+='\r';crlf+=c;}
     SetWindowTextA(d.report,crlf.c_str());
     SendMessageW(d.report,EM_SETSEL,0,0);SendMessageW(d.report,EM_SCROLLCARET,0,0);
@@ -1094,14 +1108,18 @@ INT_PTR CALLBACK motifProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         auto initial="0 0 1 1 0 0 "+std::to_string(ref.width)+" "+std::to_string(ref.height)+" 0";
         d->input=authorControl(wnd,"EDIT",initial.c_str(),ES_AUTOHSCROLL|WS_TABSTOP,10,21,265,17,372);
         auto search=authorControl(wnd,"BUTTON","Find",BS_DEFPUSHBUTTON|WS_TABSTOP,282,21,73,17,373);
-        d->report=authorControl(wnd,"EDIT","Choose explicit bounds and click Find.",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_HSCROLL|ES_AUTOVSCROLL|ES_AUTOHSCROLL|WS_TABSTOP,10,45,345,182,374);
+        d->report=authorControl(wnd,"EDIT","Choose explicit bounds and click Find.",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_HSCROLL|ES_AUTOVSCROLL|ES_AUTOHSCROLL|WS_TABSTOP,10,65,345,162,374);
+        authorControl(wnd,"STATIC","Origin X Y offset:",SS_LEFT,10,48,100,12,375);
+        d->origin=authorControl(wnd,"EDIT","0 0 0",ES_AUTOHSCROLL|WS_TABSTOP,111,44,164,17,376);
+        auto trace=authorControl(wnd,"BUTTON","Trace",BS_PUSHBUTTON|WS_TABSTOP,282,44,73,17,377);
         auto close=authorControl(wnd,"BUTTON","Close",BS_PUSHBUTTON|WS_TABSTOP,289,234,66,19,IDOK);
-        if(!d->input||!d->report||!search||!close){EndDialog(wnd,IDCANCEL);return TRUE;}
+        if(!d->input||!d->report||!d->origin||!trace||!search||!close){EndDialog(wnd,IDCANCEL);return TRUE;}
         SendMessageW(d->input,EM_SETLIMITTEXT,64,0);
         SendMessageW(d->report,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(ANSI_FIXED_FONT)),TRUE);
         return TRUE;
     }
     if(msg==WM_COMMAND&&d&&LOWORD(wp)==373){refreshMotif(*d);return TRUE;}
+    if(msg==WM_COMMAND&&d&&LOWORD(wp)==377){refreshMotifOrigin(*d);return TRUE;}
     if(msg==WM_CLOSE||(msg==WM_COMMAND&&(LOWORD(wp)==IDOK||LOWORD(wp)==IDCANCEL))){EndDialog(wnd,IDOK);return TRUE;}
     return FALSE;
 }
@@ -1513,9 +1531,14 @@ int pictureMotifWitness(){
         auto query=[&](const char* v){SetWindowTextA(d.input,v);SendMessageW(w,WM_COMMAND,373,0);return displayed();};
         check(displayed()=="Choose explicit bounds and click Find.","no implicit search on open");
         RECT client{};GetClientRect(w,&client);
-        for(int id:{371,372,373,374,IDOK}){auto c=GetDlgItem(w,id);RECT r{};check(c&&GetWindowRect(c,&r),"control exists");POINT p{r.left,r.top},q{r.right,r.bottom};ScreenToClient(w,&p);ScreenToClient(w,&q);check(p.x>=0&&p.y>=0&&q.x<=client.right&&q.y<=client.bottom,"control fits");}
+        for(int id:{371,372,373,374,375,376,377,IDOK}){auto c=GetDlgItem(w,id);RECT r{};check(c&&GetWindowRect(c,&r),"control exists");POINT p{r.left,r.top},q{r.right,r.bottom};ScreenToClient(w,&p);ScreenToClient(w,&q);check(p.x>=0&&p.y>=0&&q.x<=client.right&&q.y<=client.bottom,"control fits");}
         auto q="0 0 1 1 0 0 72 48 0";std::istringstream in(q);auto expected=pictureMotifText(a.session,in);
         auto pending=query(q);check(expected&&pending==*expected&&pending.find("pending excluded: yes")!=std::string::npos&&save()==before,"pending exact read-only");
+        auto drill=[&](const char* v){SetWindowTextA(d.origin,v);SendMessageW(w,WM_COMMAND,377,0);return displayed();};
+        std::istringstream originQuery("0 0 1 1 0 0 72 48 0 0 0");const auto originExpected=pictureMotifOriginText(a.session,originQuery);
+        check(originExpected&&drill("0 0 0")==*originExpected&&save()==before,"native exact matching origin trace");
+        check(drill("0 0 1").find("Origin refused.")==0&&save()==before,"invalid offset clears native trace");
+        check(drill("999 0 0").find("Origin refused.")==0&&save()==before,"invalid origin clears native trace");
         auto page=query("0 0 1 1 0 0 72 48 1");check(page.find("page 1 of ")!=std::string::npos&&page!=pending,"ordinary next page");
         for(auto bad:{"-1 0 1 1 0 0 72 48","0 0 2 2 0 0 1 1","0 0 1 1 0 0 72 48 9999","0 0 1 1 0 0 72 48 x",""}){auto refused=query(bad);check(refused.find("Motif refused.")==0&&refused.find("Motif census:")==std::string::npos,"invalid clears previous report");}
         check(save()==before,"all queries unchanged");
