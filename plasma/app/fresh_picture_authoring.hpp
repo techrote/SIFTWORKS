@@ -52,6 +52,22 @@ inline std::optional<examples::CanvasFrame> pictureCanvasFrame(
     if(!xx||!yy||!ww||!hh)return {};
     return examples::CanvasFrame{*xx,*yy,int(*ww),int(*hh)};
 }
+// Shared strict request parser for the fictional wrap review entry points.
+inline std::optional<examples::PictureWrap> pictureWrapRequest(
+        const std::array<std::string,6>& fields,const Section& source){
+    auto x=authoringNumber(fields[0],0,source.width),y=authoringNumber(fields[1],0,source.height);
+    auto w=authoringNumber(fields[2],1,source.width),h=authoringNumber(fields[3],1,source.height);
+    auto signedOffset=[](const std::string& t)->std::optional<int>{
+        int value=0;auto result=std::from_chars(t.data(),t.data()+t.size(),value);
+        if(t.empty()||result.ec!=std::errc{}||result.ptr!=t.data()+t.size())return {};
+        return value;
+    };
+    auto dx=signedOffset(fields[4]),dy=signedOffset(fields[5]);
+    if(!x||!y||!w||!h||!dx||!dy)return {};
+    examples::PictureWrap op{{int(*x),int(*y),int(*w),int(*h)},*dx,*dy};
+    if(!examples::validMotifRect(source,op.rect))return {};
+    return op;
+}
 inline std::string pictureSnapshot(const Session& session){std::ostringstream out;session.save(out);return out.str();}
 class FreshPictureDraft {
     Section source_;
@@ -165,6 +181,7 @@ public:
         operations_.push_back(redo_.back());redo_.pop_back();return true;
     }
     std::optional<examples::FreshPicturePreview> preview()const{return previewPictureOperations(source_,operations_);}
+    bool sourceStillCurrent(const Session& current)const{return snapshot_==pictureSnapshot(current);}
     bool accept(Session& current,bool explicitlyFresh)const{
         if(!explicitlyFresh||snapshot_!=pictureSnapshot(current))return false;
         return current.authorFreshPicture(source_,operations_);

@@ -871,6 +871,76 @@ INT_PTR CALLBACK canvasFrameProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
     }
     return FALSE;
 }
+struct WrapPictureDialog {
+    Section source;
+    std::array<HWND,6> fields{};
+    HWND status=nullptr,apply=nullptr;
+    std::optional<examples::PictureWrapPreview> reviewed;
+    std::optional<examples::PictureWrap> submitted;
+};
+std::optional<examples::PictureWrap> wrapPictureFields(const WrapPictureDialog& d){
+    std::array<std::string,6> values{};
+    for(std::size_t i=0;i<values.size();++i)values[i]=authorText(d.fields[i]);
+    return pictureWrapRequest(values,d.source);
+}
+void invalidateWrapReview(HWND wnd,WrapPictureDialog& d){
+    d.reviewed.reset();d.submitted.reset();
+    EnableWindow(d.apply,FALSE);SetWindowTextA(d.status,"Selection or shift changed; review again.");
+    InvalidateRect(wnd,nullptr,FALSE);
+}
+INT_PTR CALLBACK wrapPictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
+    auto* d=reinterpret_cast<WrapPictureDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
+    if(msg==WM_INITDIALOG){
+        d=reinterpret_cast<WrapPictureDialog*>(lp);SetWindowLongPtrW(wnd,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
+        SetWindowTextA(wnd,"Review fictional palette wrap");
+        authorControl(wnd,"STATIC","Wrap pixels within selection only. Positive X/Y moves right/down.",SS_LEFT,10,7,345,12);
+        const char* labels[]={"X","Y","Width","Height","Shift X","Shift Y"};
+        const std::string values[]={"0","0",std::to_string(d->source.width),std::to_string(d->source.height),"1","0"};
+        for(int i=0;i<6;++i){
+            authorControl(wnd,"STATIC",labels[i],SS_LEFT,10+49*i,23,46,12);
+            d->fields[i]=authorControl(wnd,"EDIT",values[i].c_str(),ES_AUTOHSCROLL|WS_TABSTOP,10+49*i,36,46,17,390+i);
+        }
+        authorControl(wnd,"BUTTON","Review",BS_PUSHBUTTON|WS_TABSTOP,310,36,45,17,396);
+        d->status=authorControl(wnd,"STATIC","Review before staging.",SS_LEFT,10,110,345,29);
+        d->apply=authorControl(wnd,"BUTTON","Stage wrap",BS_PUSHBUTTON|WS_TABSTOP,209,143,76,19,IDOK);
+        authorControl(wnd,"BUTTON","Cancel",BS_PUSHBUTTON|WS_TABSTOP,299,143,56,19,IDCANCEL);
+        EnableWindow(d->apply,FALSE);return TRUE;
+    }
+    if(!d)return FALSE;
+    if(msg==WM_PAINT){
+        PAINTSTRUCT ps{};auto dc=BeginPaint(wnd,&ps);RECT r{10,57,355,105};MapDialogRect(wnd,&r);fill(dc,r,RGB(30,35,44));
+        if(d->reviewed){const auto& p=d->reviewed->picture;
+            const double scale=std::min(double(width(r))/p.width,double(height(r))/p.height);
+            const int iw=std::max(1,int(p.width*scale)),ih=std::max(1,int(p.height*scale));
+            pixels(dc,box(r.left+(width(r)-iw)/2,r.top+(height(r)-ih)/2,iw,ih),p,false);}
+        EndPaint(wnd,&ps);return TRUE;
+    }
+    if(msg!=WM_COMMAND)return FALSE;
+    if(LOWORD(wp)>=390&&LOWORD(wp)<=395&&HIWORD(wp)==EN_CHANGE){
+        if(d->status)invalidateWrapReview(wnd,*d);return TRUE;
+    }
+    switch(LOWORD(wp)){
+    case 396:{
+        invalidateWrapReview(wnd,*d);
+        auto op=wrapPictureFields(*d);
+        if(op)d->reviewed=examples::previewFreshPictureWrap(d->source,*op);
+        if(!d->reviewed||!d->reviewed->changed){
+            d->reviewed.reset();SetWindowTextA(d->status,"Invalid selection or unchanged picture.");return TRUE;
+        }
+        const auto& p=*d->reviewed;
+        const auto status=std::to_string(p.changed)+" changed / "+std::to_string(p.selected)+" selected; offset "+
+            std::to_string(p.wrappedX)+","+std::to_string(p.wrappedY)+". Colour counts preserved.";
+        SetWindowTextA(d->status,status.c_str());EnableWindow(d->apply,TRUE);InvalidateRect(wnd,nullptr,FALSE);return TRUE;
+    }
+    case IDOK:{
+        auto op=wrapPictureFields(*d);
+        if(!op||!d->reviewed||*op!=d->reviewed->operation){invalidateWrapReview(wnd,*d);return TRUE;}
+        d->submitted=*op;EndDialog(wnd,IDOK);return TRUE;
+    }
+    case IDCANCEL:EndDialog(wnd,IDCANCEL);return TRUE;
+    }
+    return FALSE;
+}
 INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
     auto* d=reinterpret_cast<PictureDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
     if(msg==WM_INITDIALOG){
@@ -912,7 +982,8 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         SendMessageW(d->pasteRule,CB_SETCURSEL,0,0);
         authorControl(wnd,"BUTTON","Stamp text",BS_PUSHBUTTON|WS_TABSTOP,231,275,62,19,336);
         authorControl(wnd,"BUTTON","New ref",BS_PUSHBUTTON|WS_TABSTOP,297,275,58,19,337);
-        authorControl(wnd,"STATIC","New ref stages replacement; Accept fresh commits.",SS_LEFT,10,298,255,12);
+        authorControl(wnd,"STATIC","Accept fresh commits.",SS_LEFT,10,298,151,12);
+        authorControl(wnd,"BUTTON","Wrap selection...",BS_PUSHBUTTON|WS_TABSTOP,164,295,100,17,339);
         authorControl(wnd,"BUTTON","Canvas frame...",BS_PUSHBUTTON|WS_TABSTOP,269,295,86,17,338);
         updatePictureDraft(wnd,*d);return TRUE;
     }
@@ -990,6 +1061,16 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         if(result==IDOK&&frame.reviewed&&frame.submitted){
             if(d->draft.stageCanvas(frame.source,*frame.reviewed,*frame.submitted,frame.allowCrop))updatePictureDraft(wnd,*d);
             else SetWindowTextA(d->status,"No-op, stale or invalid frame; draft unchanged.");
+        }
+        return TRUE;
+    }
+    case 339:{
+        if(!d->preview)return TRUE;
+        WrapPictureDialog wrap{d->preview->picture};NativeAuthorTemplate t;t.dialog.cy=169;
+        const auto result=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,wrapPictureProc,reinterpret_cast<LPARAM>(&wrap));
+        if(result==IDOK&&wrap.reviewed&&wrap.submitted){
+            if(d->draft.stagePictureWrap(wrap.source,*wrap.reviewed,*wrap.submitted))updatePictureDraft(wnd,*d);
+            else SetWindowTextA(d->status,"No-op, stale or invalid wrap; draft unchanged.");
         }
         return TRUE;
     }

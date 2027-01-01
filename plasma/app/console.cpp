@@ -131,9 +131,9 @@ void status(const Session& s){if(s.sequence())std::cout<<s.sequenceText()<<'\n';
 }
 }
 int main(){
-    Session s;CardPlan plan;std::optional<FreshPictureDraft> picture;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
+    Session s;CardPlan plan;std::optional<FreshPictureDraft> picture;std::optional<std::pair<Section,examples::PictureWrapPreview>> wrapReview;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | field-projection | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | picture-edges | picture-changes [X Y] | motif-search TL TT TR TB SL ST SR SB [PAGE] | motif-origin TL TT TR TB SL ST SR SB X Y OFFSET | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | picture begin|add SHAPE X Y W H COLOUR MATCH single|mirror|bucket X Y W H SEED_X SEED_Y COLOUR [allow-boundary]|undo|redo|preview|accept FRESH|cancel | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | field-projection | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | picture-edges | picture-changes [X Y] | motif-search TL TT TR TB SL ST SR SB [PAGE] | motif-origin TL TT TR TB SL ST SR SB X Y OFFSET | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | picture begin|add SHAPE X Y W H COLOUR MATCH single|mirror|bucket X Y W H SEED_X SEED_Y COLOUR [allow-boundary]|wrap-review X Y W H DX DY|wrap-stage X Y W H DX DY|undo|redo|preview|accept FRESH|cancel | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -206,14 +206,38 @@ int main(){
             }
             else if(cmd=="picture"){
                 std::string action,extra;in>>action;
-                if(action=="add"){
+                if(action=="wrap-review"||action=="wrap-stage"){
+                    if(!picture||!picture->sourceStillCurrent(s)){wrapReview.reset();throw std::runtime_error("Begin an unchanged fresh picture draft first.");}
+                    const bool review=action=="wrap-review";
+                    if(review)wrapReview.reset();
+                    auto current=picture->preview();
+                    std::array<std::string,6> fields{};
+                    for(auto& field:fields)if(!(in>>field)){wrapReview.reset();throw std::runtime_error("picture wrap-review|wrap-stage X Y W H DX DY");}
+                    if(in>>extra){wrapReview.reset();throw std::runtime_error("Unexpected wrap argument.");}
+                    auto op=current?pictureWrapRequest(fields,current->picture):std::nullopt;
+                    if(!op){wrapReview.reset();throw std::runtime_error("Invalid wrap selection or signed shift.");}
+                    if(review){
+                        auto candidate=examples::previewFreshPictureWrap(current->picture,*op);
+                        if(!candidate||!candidate->changed)throw std::runtime_error("Wrap is invalid or unchanged.");
+                        section(candidate->picture);
+                        std::cout<<"Wrap reviewed; "<<candidate->changed<<" changed; "<<candidate->selected
+                                 <<" selected; wrapped offset "<<candidate->wrappedX<<","<<candidate->wrappedY
+                                 <<". Repeat exact request with wrap-stage. Draft unchanged.\n";
+                        wrapReview.emplace(current->picture,std::move(*candidate));
+                    }else{
+                        if(!wrapReview||!picture->stagePictureWrap(wrapReview->first,wrapReview->second,*op)){
+                            wrapReview.reset();throw std::runtime_error("Wrap review stale, mismatched or full draft; review again.");
+                        }
+                        wrapReview.reset();std::cout<<"Wrap staged as one edit; committed picture unchanged.\n";
+                    }
+                }else if(action=="add"){wrapReview.reset();
                     if(!picture)throw std::runtime_error("Begin a fresh picture draft first.");
                     std::string shape,x,y,w,h,colour,match,mirror;
                     if(!(in>>shape>>x>>y>>w>>h>>colour>>match>>mirror)||(in>>extra))
                         throw std::runtime_error("picture add rect|ellipse|diamond X Y W H COLOUR(0..7) MATCH(any|0..7) single|mirror");
                     auto r=pictureStroke(shape,x,y,w,h,colour,match,mirror,picture->source());
                     if(!r||!picture->add(*r))throw std::runtime_error("Invalid picture stroke; draft retained.");
-                }else if(action=="bucket"){
+                }else if(action=="bucket"){wrapReview.reset();
                     if(!picture)throw std::runtime_error("Begin a fresh picture draft first.");
                     std::string x,y,w,h,sx,sy,c,flag;
                     if(!(in>>x>>y>>w>>h>>sx>>sy>>c))throw std::runtime_error("picture bucket X Y W H SEED_X SEED_Y COLOUR [allow-boundary]");
@@ -226,24 +250,24 @@ int main(){
                         std::cout<<"Boundary refused; "<<preview.selected.size()<<" selected; draft unchanged. Explicit allow-boundary permits it.\n";
                     }else if(!picture->addBucket(*op))throw std::runtime_error("Invalid, same-colour or full draft; unchanged.");
                     else std::cout<<"Draft bucket: "<<preview.selected.size()<<" coordinates; committed picture unchanged.\n";
-                }else if(action=="accept"){
+                }else if(action=="accept"){wrapReview.reset();
                     std::string confirm;if(!(in>>confirm)||(in>>extra)||confirm!="FRESH"||!picture||!picture->accept(s,true))
                         throw std::runtime_error("Fresh nonempty unchanged-source draft and explicit FRESH confirmation required.");
                     picture.reset();plan.clear();std::cout<<"Fresh fictional picture accepted; default toy state and new thirds.\n";
                 }else{
                     if(in>>extra)throw std::runtime_error("Unexpected picture argument.");
-                    if(action=="begin"){
+                    if(action=="begin"){wrapReview.reset();
                         if(picture)throw std::runtime_error("Cancel existing draft before starting another.");
                         picture=FreshPictureDraft::begin(s);if(!picture)throw std::runtime_error("Fresh undamaged tick-zero picture required.");
-                    }else if(action=="cancel"){picture.reset();std::cout<<"Picture draft cancelled.\n";}
-                    else if(action=="undo"){if(!picture||!picture->undo())throw std::runtime_error("No picture stroke to undo.");}
-                    else if(action=="redo"){if(!picture||!picture->redo())throw std::runtime_error("No picture stroke to redo.");}
+                    }else if(action=="cancel"){wrapReview.reset();picture.reset();std::cout<<"Picture draft cancelled.\n";}
+                    else if(action=="undo"){wrapReview.reset();if(!picture||!picture->undo())throw std::runtime_error("No picture stroke to undo.");}
+                    else if(action=="redo"){wrapReview.reset();if(!picture||!picture->redo())throw std::runtime_error("No picture stroke to redo.");}
                     else if(action=="preview"){
                         if(!picture)throw std::runtime_error("No picture draft.");
                         auto preview=picture->preview();if(!preview)throw std::runtime_error("Invalid picture draft.");
                         section(preview->picture);
                         std::cout<<"Draft only; "<<preview->changedCoordinates<<" changed picture coordinates; "<<preview->strokes.size()<<" edits; "<<picture->redoCount()<<" redo available.\n";
-                    }else throw std::runtime_error("picture begin|add|bucket|undo|redo|preview|accept FRESH|cancel");
+                    }else throw std::runtime_error("picture begin|add|bucket|wrap-review|wrap-stage|undo|redo|preview|accept FRESH|cancel");
                 }
             }
             else if(cmd=="pair-picture"){
