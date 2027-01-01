@@ -155,3 +155,8 @@ add_test(NAME siftworks-plasma-paired-inspection COMMAND siftworks-plasma-paired
 add_executable(siftworks-plasma-fresh-picture-authoring-check host/fresh_picture_authoring_witness.cpp)
 target_link_libraries(siftworks-plasma-fresh-picture-authoring-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-fresh-picture-authoring COMMAND siftworks-plasma-fresh-picture-authoring-check)
+
+# Independent fixed-seed palette-drawing differential and transaction QA.
+add_executable(siftworks-plasma-mixed-picture-oracle-qa qa/mixed_picture_oracle_qa.cpp)
+target_link_libraries(siftworks-plasma-mixed-picture-oracle-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-mixed-picture-oracle COMMAND siftworks-plasma-mixed-picture-oracle-qa)
