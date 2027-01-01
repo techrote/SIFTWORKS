@@ -448,6 +448,39 @@ void chamber(HDC dc,RECT card,const Session& s){
     lineText(dc,box(card.left+10,yy,width(card)-20,20),"Spread D/N "+std::to_string(p.directSpread)+"/"+std::to_string(p.neutralSpread),muted);yy+=20;
     lineText(dc,box(card.left+10,yy,width(card)-20,20),"Teal wafer / gray support",muted);
 }
+// Visual comparison only: exact stored colour IDs. Different grids do
+// not invent a positional correspondence.
+struct WorkspacePictureComparison {
+    bool aligned=false, linked=false;
+    int x=0,y=0;
+    std::size_t changed=0;
+    Material before{},after{};
+};
+WorkspacePictureComparison workspacePictureComparison(const Section& before,const Section& after,
+                                                       RECT left,RECT right,int mx,int my){
+    WorkspacePictureComparison c;
+    c.aligned=before.width==after.width&&before.height==after.height&&before.cells.size()==after.cells.size();
+    if(!c.aligned||before.width<=0||before.height<=0)return c;
+    for(std::size_t i=0;i<before.cells.size();++i)c.changed+=before.cells[i]!=after.cells[i];
+    RECT hovered{};
+    if(contains(left,mx,my))hovered=left;
+    else if(contains(right,mx,my))hovered=right;
+    else return c;
+    if(width(hovered)<=0||height(hovered)<=0)return c;
+    c.x=(mx-hovered.left)*before.width/width(hovered);
+    c.y=(my-hovered.top)*before.height/height(hovered);
+    c.before=before.at(c.x,c.y);c.after=after.at(c.x,c.y);c.linked=true;
+    return c;
+}
+// Paired notches stay strictly outside the picture: no source pixels change.
+void workspacePictureNotches(HDC dc,RECT image,const Section& picture,const WorkspacePictureComparison& c){
+    if(!c.linked)return;
+    const int x=image.left+(2*c.x+1)*width(image)/(2*picture.width);
+    const int y=image.top+(2*c.y+1)*height(image)/(2*picture.height);
+    const COLORREF colour=c.before==c.after?accent:RGB(250,201,84);
+    fill(dc,box(std::max(int(image.left),x-1),image.top-5,2,4),colour);
+    fill(dc,box(image.left-5,std::max(int(image.top),y-1),4,2),colour);
+}
 void renderPictureWorkspace(HDC dc,const App& a,int w,int h){
     const auto l=pictureWorkspaceLayout(a,w,h);fill(dc,box(0,0,w,h),bg);
     HFONT title=CreateFontA(-25,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,"Segoe UI");
@@ -480,19 +513,29 @@ void renderPictureWorkspace(HDC dc,const App& a,int w,int h){
     // Pure stored palette by default. A requested changes overlay is clearly labelled.
     pixels(dc,l.originalImage,reference,false);
     pixels(dc,l.currentImage,current,false,nullptr,0,nullptr,changes?&a.pictureChanges:nullptr);
-    auto caption=[&](const Section& picture,RECT card,RECT image,const char* fallback){
+    const auto comparison=workspacePictureComparison(reference,current,l.originalImage,l.currentImage,a.mouseX,a.mouseY);
+    workspacePictureNotches(dc,l.originalImage,reference,comparison);
+    workspacePictureNotches(dc,l.currentImage,current,comparison);
+    auto caption=[&](const Section& picture,RECT card,const char* fallback){
         std::string text=std::to_string(picture.width)+" x "+std::to_string(picture.height)+" colour squares";
-        if(contains(image,a.mouseX,a.mouseY)){
-            const int px=(a.mouseX-image.left)*picture.width/width(image),py=(a.mouseY-image.top)*picture.height/height(image);
-            text+="  |  ("+std::to_string(px)+", "+std::to_string(py)+") colour "+std::to_string(unsigned(picture.at(px,py)));
+        if(comparison.linked){
+            text="Cell ("+std::to_string(comparison.x)+", "+std::to_string(comparison.y)+")   |   stored colour "
+                +std::to_string(unsigned(picture.at(comparison.x,comparison.y)))
+                +(comparison.before==comparison.after?"   |   Same":"   |   Changed");
         }else text+="  |  "+std::string(fallback);
-        lineText(dc,box(card.left+14,card.bottom-40,width(card)-28,20),text,muted);
+        lineText(dc,box(card.left+14,card.bottom-40,width(card)-28,20),text,comparison.linked?ink:muted);
     };
-    caption(reference,l.original,l.originalImage,"original colours");
-    caption(current,l.current,l.currentImage,changes?"highlighted changes":"current colours");
+    caption(reference,l.original,"original colours");
+    caption(current,l.current,changes?"highlighted changes":"current colours");
+    const std::string diff=comparison.aligned?
+        "Whole picture: "+std::to_string(comparison.changed)+" / "+std::to_string(reference.cells.size())+" squares differ":
+        "Different grid sizes — no linked cell comparison";
+    lineText(dc,box(l.original.left+14,l.original.bottom-21,width(l.original)-28,18),diff,
+        comparison.changed?RGB(250,201,84):muted);
     if(changes)lineText(dc,box(l.current.left+14,l.current.bottom-21,width(l.current)-28,18),
         "Red: removed  /  Cyan: added  /  Gold: replaced (active windows)",ink);
-    else lineText(dc,box(l.current.left+14,l.current.bottom-21,width(l.current)-28,18),"Hover either picture to identify a square.",muted);
+    else lineText(dc,box(l.current.left+14,l.current.bottom-21,width(l.current)-28,18),
+        comparison.linked?"Linked cell in both pictures; notches stay outside the colours.":"Hover either picture to compare matching squares.",muted);
     const RECT shelf=l.readouts; bordered(dc,shelf,panel);
     SelectObject(dc,cardTitle);lineText(dc,box(shelf.left+12,shelf.top+5,width(shelf)-24,23),"PALETTE  /  colour numbers",ink);SelectObject(dc,body);
     const int column=(width(shelf)-24)/int(material_count);
@@ -1730,7 +1773,12 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
         for(int i=0;i<3;i++)if((i!=1||biasEditable(a->session.mode()))&&(i!=2||spreadEditable(a->session.mode()))&&contains(l.bars[i],x,y)){a->dragging=i;SetCapture(wnd);updateBar(wnd,*a,x);break;}
         InvalidateRect(wnd,nullptr,FALSE);return 0;}
     case WM_MOUSEMOVE:a->mouseX=GET_X_LPARAM(p);a->mouseY=GET_Y_LPARAM(p);
+        if(a->pictureWorkspace){
+            TRACKMOUSEEVENT leave{sizeof(TRACKMOUSEEVENT),TME_LEAVE,wnd,0};TrackMouseEvent(&leave);
+        }
         if(a->dragging>=0&&!a->pictureWorkspace)updateBar(wnd,*a,a->mouseX);InvalidateRect(wnd,nullptr,FALSE);return 0;
+    case WM_MOUSELEAVE:
+        if(a->pictureWorkspace){a->mouseX=-1;a->mouseY=-1;InvalidateRect(wnd,nullptr,FALSE);}return 0;
     case WM_LBUTTONUP:if(a->dragging>=0){a->dragging=-1;ReleaseCapture();}return 0;
     case WM_CAPTURECHANGED:a->dragging=-1;return 0;
     case WM_DESTROY:KillTimer(wnd,1);PostQuitMessage(0);return 0;
