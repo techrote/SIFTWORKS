@@ -203,3 +203,9 @@ add_executable(siftworks-plasma-picture-column-check tests/picture_column_trace_
 target_link_libraries(siftworks-plasma-picture-column-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-picture-column COMMAND siftworks-plasma-picture-column-check)
 set_tests_properties(siftworks-plasma-picture-column PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture column trace PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Exact finite fictional palette motif search over explicit drawing bounds.
+add_executable(siftworks-plasma-picture-motif-search-check tests/picture_motif_search_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-motif-search-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-motif-search COMMAND siftworks-plasma-picture-motif-search-check)
+set_tests_properties(siftworks-plasma-picture-motif-search PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture motif search PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
