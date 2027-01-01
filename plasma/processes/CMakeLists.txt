@@ -149,3 +149,9 @@ add_executable(siftworks-plasma-fresh-bucket-check tests/fresh_picture_bucket_wi
 target_link_libraries(siftworks-plasma-fresh-bucket-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-fresh-bucket COMMAND siftworks-plasma-fresh-bucket-check)
 set_tests_properties(siftworks-plasma-fresh-bucket PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture bucket PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Portable fictional palette-picture clipboard; independent fresh drawing only.
+add_executable(siftworks-plasma-picture-clipboard-check tests/picture_clipboard_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-clipboard-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-clipboard COMMAND siftworks-plasma-picture-clipboard-check)
+set_tests_properties(siftworks-plasma-picture-clipboard PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture clipboard PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
