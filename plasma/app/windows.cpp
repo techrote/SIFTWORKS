@@ -41,7 +41,7 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures, FreshPicture, PictureEdges, PictureChanges, PictureColumn, PictureMotif };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures, FreshPicture, PictureEdges, PictureChanges, PictureColumn, PictureMotif, BeginnerGuide };
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool layoutAction(Action a){return a>=Action::LayoutWhole&&a<=Action::LayoutBands;}
@@ -57,7 +57,7 @@ struct App {
     bool running=false, editMask=false,damageOverlay=true,editRegions=false,compareEtched=true;
     int dragging=-1, mouseX=-1,mouseY=-1,chamberScroll=0;
     unsigned detail=0;
-    std::string message="Ready. Choose virtual chamber, change controls, Run or Step.";
+    std::string message="New here? Start here explains the pictures and opens a simple drawing activity.";
     void knob(int n,unsigned value){
         if(!session.knob(static_cast<unsigned>(n),value)&&session.sequence())message="Authored sequence owns its mode and controls; pause/clear to edit manually.";
     }
@@ -168,6 +168,7 @@ RECT fit(RECT card,const Section& s){
 }
 Layout layout(const App& a,int w,int h){
     Layout l;int x=20,y=68;
+    l.btn.push_back({box(w-160,10,140,28),Action::BeginnerGuide,"Start here [F1]"});
     auto add=[&](int n,Action action,const char* label){l.btn.push_back({box(x,y,n,28),action,label});x+=n+6;};
     add(100,Action::Run,a.running?"Pause [Space]":"Run [Space]");add(73,Action::Step,"Step [N]");
     add(78,Action::Reset,"Reset [R]");add(65,Action::Save,"Save");add(65,Action::Open,"Open");
@@ -425,7 +426,7 @@ void render(HDC dc,const App& a,int w,int h){
     HFONT normal=CreateFontA(-15,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,"Segoe UI");
     HFONT heading=CreateFontA(-24,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,"Segoe UI");
     auto old=SelectObject(dc,heading);
-    lineText(dc,box(20,8,w-40,31),"SIFTWORKS  /  PLASMA LAB",ink);
+    lineText(dc,box(20,8,w-196,31),"SIFTWORKS  /  PLASMA LAB",ink);
     SelectObject(dc,normal);
     const auto& lab=a.session.lab();const auto mode=a.session.mode();const auto c=a.session.effectiveControls();
     lineText(dc,box(20,41,w-40,22),"Qualitative virtual model | normalized, NOT real equipment settings | "+lab.reference().specimen,muted);
@@ -1100,6 +1101,52 @@ void pictureAction(HWND wnd,App& a){
         a.message="Fresh fictional picture loaded. New thirds; default toy state.";
     }catch(const std::exception& e){a.message=e.what();}
 }
+// A beginner guide only: no automatic edits, reset, or simulation steps.
+struct BeginnerGuideDialog {
+    bool canDraw=false;
+    HWND draw=nullptr;
+    int selection=IDCANCEL;
+};
+INT_PTR CALLBACK beginnerGuideProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
+    auto* d=reinterpret_cast<BeginnerGuideDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
+    if(msg==WM_INITDIALOG){
+        d=reinterpret_cast<BeginnerGuideDialog*>(lp);
+        SetWindowLongPtrW(wnd,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
+        SetWindowTextA(wnd,"Start here - your first picture");
+        authorControl(wnd,"STATIC","1. What am I looking at?",SS_LEFT,10,7,345,13,410);
+        authorControl(wnd,"STATIC","The left picture is the starting point (or a saved earlier view). The right picture is the current result. Each tiny square is one colour; 0 means empty.",SS_LEFT,10,24,345,28,411);
+        authorControl(wnd,"STATIC","2. Try a drawing, without changing the original",SS_LEFT,10,58,345,13,412);
+        authorControl(wnd,"STATIC","Open the picture editor. X and Y choose where to start. W and H are the width and height of a shape; try 5 and 3. Choose a colour number, then Add stroke.",SS_LEFT,10,75,345,28,413);
+        authorControl(wnd,"STATIC","3. Keep it only when you like it",SS_LEFT,10,109,345,13,414);
+        authorControl(wnd,"STATIC","The preview changes first. Undo or Redo lets you try again. Accept fresh keeps the drawing; Cancel leaves the original alone. Save keeps a file you can Open later.",SS_LEFT,10,126,345,31,415);
+        authorControl(wnd,"STATIC",d->canDraw?"Ready to try. All other tools are optional; return to the full workspace whenever you like.":
+            "This picture cannot be edited as fresh. Save it or open a fresh picture first. Nothing will be reset here.",SS_LEFT,10,164,345,27,416);
+        d->draw=authorControl(wnd,"BUTTON","Edit picture...",BS_PUSHBUTTON|WS_TABSTOP,10,197,104,21,417);
+        authorControl(wnd,"BUTTON","Open saved...",BS_PUSHBUTTON|WS_TABSTOP,119,197,85,21,418);
+        authorControl(wnd,"BUTTON","Save current...",BS_PUSHBUTTON|WS_TABSTOP,209,197,83,21,419);
+        authorControl(wnd,"BUTTON","Close",BS_PUSHBUTTON|WS_TABSTOP,297,197,58,21,IDCANCEL);
+        EnableWindow(d->draw,d->canDraw);return TRUE;
+    }
+    if(!d||msg!=WM_COMMAND)return FALSE;
+    switch(LOWORD(wp)){
+    case 417:if(d->canDraw){d->selection=417;EndDialog(wnd,417);}return TRUE;
+    case 418:d->selection=418;EndDialog(wnd,418);return TRUE;
+    case 419:d->selection=419;EndDialog(wnd,419);return TRUE;
+    case IDCANCEL:EndDialog(wnd,IDCANCEL);return TRUE;
+    }
+    return FALSE;
+}
+void beginnerGuideAction(HWND wnd,App& a){
+    // Showing help does not advance or replace the picture.
+    a.running=false;
+    BeginnerGuideDialog guide{bool(FreshPictureDraft::begin(a.session))};
+    NativeAuthorTemplate t;t.dialog.cy=226;
+    const auto response=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,beginnerGuideProc,reinterpret_cast<LPARAM>(&guide));
+    if(response!=guide.selection)return;
+    if(response==417)pictureAction(wnd,a);
+    else if(response==418||response==419)fileAction(wnd,a,response==419);
+}
+
 void galleryAction(HWND wnd,App& a){
     a.running=false;a.session.pauseSequence();
     if(a.session.sequence()||a.session.pendingSurface()){
@@ -1422,7 +1469,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
     case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE){a->running=false;if(a->session.sequence())a->session.pauseSequence();InvalidateRect(wnd,nullptr,FALSE);}return 0;
     case WM_KEYDOWN:
         if(p&(1LL<<30))return 0;
-        if(w==VK_SPACE)a->apply(Action::Run);else if(w=='N')a->apply(Action::Step);else if(w=='R')a->apply(Action::Reset);
+        if(w==VK_F1)beginnerGuideAction(wnd,*a);else if(w==VK_SPACE)a->apply(Action::Run);else if(w=='N')a->apply(Action::Step);else if(w=='R')a->apply(Action::Reset);
         else if(w=='P')a->apply(Action::FilmPatches);
         else if(w=='E')pictureEdgesAction(wnd,*a);
         else if(w=='C')a->apply(Action::PictureChanges);
@@ -1444,7 +1491,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
             a->chamberScroll=l.viewport.move(contains(l.chamberUp,x,y)?-80:80);
             InvalidateRect(wnd,nullptr,FALSE);return 0;
         }
-        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::FreshPicture)pictureAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::PictureEdges)pictureEdgesAction(wnd,*a);else if(b.action==Action::PictureColumn)pictureColumnAction(wnd,*a);else if(b.action==Action::PictureMotif)pictureMotifAction(wnd,*a);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::PairedPictures)pairedPicturesAction(wnd,*a);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
+        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::BeginnerGuide)beginnerGuideAction(wnd,*a);else if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::FreshPicture)pictureAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::PictureEdges)pictureEdgesAction(wnd,*a);else if(b.action==Action::PictureColumn)pictureColumnAction(wnd,*a);else if(b.action==Action::PictureMotif)pictureMotifAction(wnd,*a);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::PairedPictures)pairedPicturesAction(wnd,*a);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
             const auto layouts=processes::referenceLayouts(a->session.lab().reference());
             const auto* chosen=findLayout(layouts,layoutKind(b.action));
             if(!chosen)a->message="Layout unavailable for this reference; windows retained.";
@@ -1804,6 +1851,56 @@ int pictureEdgesWitness(){
     out<<"Hidden native read-only edge dialog: controls fit; full pending-excluded report exact; live save unchanged; launch button fits and does not overlap.\n";
     return finish(out?0:110);
 }
+int beginnerGuideUiWitness(){
+    std::ofstream out("picture-guide-ui-witness.txt");
+    unsigned checks=0;
+    auto ck=[&](bool ok,const char* why){++checks;out<<(ok?"PASS ":"FAIL ")<<why<<'\n';return ok;};
+    App a;const auto before=pictureSnapshot(a.session);
+    for(const int w:{1144,1280,1920}){
+        const auto l=layout(a,w,736);
+        const auto g=std::find_if(l.btn.begin(),l.btn.end(),[](const Button& b){return b.action==Action::BeginnerGuide;});
+        if(!ck(g!=l.btn.end()&&g->box.left>=0&&g->box.right<=w&&g->box.top>=0&&g->box.bottom<=68,"guide button inside title area"))return 1;
+        for(const auto& b:l.btn)if(b.action!=Action::BeginnerGuide){RECT overlap{};
+            if(!ck(!IntersectRect(&overlap,&g->box,&b.box),"guide does not overlap existing button"))return 2;
+        }
+        if(!ck(std::any_of(l.btn.begin(),l.btn.end(),[](const Button& b){return b.action==Action::FreshPicture;}),"ordinary direct editor retained"))return 3;
+    }
+    auto checkDialog=[&](bool canDraw,int choice)->bool{
+        BeginnerGuideDialog d{canDraw};NativeAuthorTemplate t;t.dialog.cy=226;
+        HWND w=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,nullptr,beginnerGuideProc,reinterpret_cast<LPARAM>(&d));
+        if(!ck(w&&!IsWindowVisible(w),"actual guide dialog remains hidden"))return false;
+        auto finish=[&](bool result){if(IsWindow(w))DestroyWindow(w);return result;};
+        RECT client{};GetClientRect(w,&client);
+        for(int id:{410,411,412,413,414,415,416,417,418,419,IDCANCEL}){
+            HWND c=GetDlgItem(w,id);RECT r{};if(!c||!GetWindowRect(c,&r))return finish(false);
+            POINT a{r.left,r.top},b{r.right,r.bottom};ScreenToClient(w,&a);ScreenToClient(w,&b);
+            if(!ck(a.x>=0&&a.y>=0&&b.x<=client.right&&b.y<=client.bottom,"guide control inside dialog"))return finish(false);
+            if(id>=410&&id<=416){
+                auto dc=GetDC(c);auto font=reinterpret_cast<HFONT>(SendMessageW(c,WM_GETFONT,0,0));
+                auto old=font?SelectObject(dc,font):nullptr;
+                RECT textRect{0,0,width(r),0};
+                std::string content(std::size_t(GetWindowTextLengthA(c))+1,'\0');
+                const int copied=GetWindowTextA(c,content.data(),int(content.size()));
+                if(copied<=0){if(old)SelectObject(dc,old);ReleaseDC(c,dc);return finish(false);}
+                content.resize(std::size_t(copied));
+                DrawTextA(dc,content.c_str(),-1,&textRect,DT_WORDBREAK|DT_CALCRECT|DT_NOPREFIX);
+                const bool fits=height(textRect)<=height(r);
+                if(old)SelectObject(dc,old);ReleaseDC(c,dc);
+                if(!ck(fits,"guide explanation fits actual control font"))return finish(false);
+            }
+        }
+        if(!ck(bool(IsWindowEnabled(d.draw))==canDraw,"fresh eligibility reflected in Edit picture"))return finish(false);
+        if(!canDraw){
+            SendMessageW(w,WM_COMMAND,417,0);
+            if(!ck(d.selection==IDCANCEL,"blocked Edit click cannot request editor"))return finish(false);
+        }
+        SendMessageW(w,WM_COMMAND,choice,0);
+        return finish(ck(d.selection==choice,"actual chosen button routes only intended action"));
+    };
+    if(!checkDialog(true,417)||!checkDialog(false,419)||!checkDialog(true,418)||!checkDialog(true,IDCANCEL))return 4;
+    if(!ck(pictureSnapshot(a.session)==before,"guide never mutates picture or save"))return 5;
+    out<<"PASS "<<checks<<" hidden native guide checks\n";return out?0:6;
+}
 int pictureCanvasUiWitness(){
     Session s;const auto before=pictureSnapshot(s);
     auto draft=FreshPictureDraft::begin(s);if(!draft)return 180;
@@ -2140,6 +2237,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){
     if(std::wstring(command).find(L"--picture-column-witness")!=std::wstring::npos)return pictureColumnWitness();
     if(std::wstring(command).find(L"--picture-motif-witness")!=std::wstring::npos)return pictureMotifWitness();
     if(std::wstring(command).find(L"--picture-edges-witness")!=std::wstring::npos)return pictureEdgesWitness();
+    if(std::wstring(command).find(L"--picture-guide-ui-witness")!=std::wstring::npos)return beginnerGuideUiWitness();
     if(std::wstring(command).find(L"--picture-canvas-ui-witness")!=std::wstring::npos)return pictureCanvasUiWitness();
     if(std::wstring(command).find(L"--picture-clipboard-witness")!=std::wstring::npos)return pictureClipboardWitness();
     if(std::wstring(command).find(L"--picture-bucket-witness")!=std::wstring::npos)return pictureBucketWitness();
