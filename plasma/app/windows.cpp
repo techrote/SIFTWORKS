@@ -23,6 +23,8 @@
 #include "app/endpoint_compare_view.hpp"
 #include "app/virtual_authoring.hpp"
 #include "app/fresh_picture_authoring.hpp"
+#include "processes/picture_column_trace.hpp"
+#include <charconv>
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
@@ -38,7 +40,7 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures, FreshPicture, PictureEdges, PictureChanges };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures, FreshPicture, PictureEdges, PictureChanges, PictureColumn };
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool layoutAction(Action a){return a>=Action::LayoutWhole&&a<=Action::LayoutBands;}
@@ -176,6 +178,7 @@ Layout layout(const App& a,int w,int h){
     x=20;y=196;add(72,Action::FieldOff,"Field off");add(60,Action::FieldDome,"Dome");add(60,Action::FieldPlate,"Plate");add(60,Action::FieldCloud,"Cloud");add(55,Action::FieldSpot,"Spot");add(118,Action::Checkpoint,"Freeze after etch");add(98,Action::Regions,"Edit regions");add(102,Action::Compare,a.compareEtched?"Show original":"Show etched");
     add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");add(112,Action::FilmPatches,a.filmPatches.enabled()?"Patches on":"Film patches");add(112,Action::FreshPicture,"Fresh picture");
     x=20;y=228;add(124,Action::LayoutWhole,"Use whole");add(126,Action::LayoutThirds,"Use thirds");add(142,Action::LayoutBands,"Use visible bands");add(138,Action::ExperimentCard,"Experiment card");add(166,Action::CoatingObservation,"Coating observation");add(142,Action::ActivityChronicle,"Activity chronicle");add(130,Action::CompareSaves,"Compare saves");add(106,Action::PairedPictures,a.pairedPictures.enabled()?"Pair on":"Pair motifs");
+    l.btn.push_back({box(w-128,258,108,20),Action::PictureColumn,"Column [T]"});
     const int col=(w-60)/3;
     for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),301,col-4,15);
     const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-346-(a.session.afterEtch()?210:137));
@@ -432,7 +435,7 @@ void render(HDC dc,const App& a,int w,int h){
         bool disabled=(layoutAction(b.action)&&!choice)||(b.action>=Action::FieldOff&&b.action<=Action::FieldSpot&&(lab.tick()!=0||(b.action!=Action::FieldOff&&!fieldMode(mode))))||(b.action==Action::EditMask&&!a.session.canEditMask())||(b.action==Action::Endpoint&&!polishMode(mode))||(b.action==Action::DamageOverlay&&lab.reference().damage.empty())||((b.action==Action::Detail||b.action==Action::ExportReport)&&!a.session.afterEtch());
         bordered(dc,b.box,on?active:panel);RECT r=b.box;r.left+=8;lineText(dc,r,b.label,disabled?muted:ink);
     }
-    lineText(dc,box(20,258,w-40,20),"Regions: "+regionLayoutStatus(a.session,availableLayouts)+
+    lineText(dc,box(20,258,w-160,20),"Regions: "+regionLayoutStatus(a.session,availableLayouts)+
         (findLayout(availableLayouts,WorkflowLayout::TwoVisibleBands)?" | masked two-band layout available":" | visible bands unavailable"),muted);
     const unsigned val[]={c.source,deepMode(mode)?0u:polishMode(mode)?(mode==Mode::PolishSelective?a.session.knobs().bias:0u):c.bias,(polishMode(mode)||deepMode(mode))?0u:c.spread};
     const std::string names[]={named(mode)?std::string(processes::tool(processMode(mode)).driveLabel):"Source (packets)",
@@ -993,6 +996,79 @@ void pictureEdgesAction(HWND wnd,App& a){
         a.message="Picture edge census inspected; committed geometry and measurement windows unchanged.";
     }catch(const std::exception& e){a.message=e.what();}
 }
+// Explicit virtual cell-column query: immutable during modal, no paint-time sweeps.
+std::string columnReport(const Session& s,const std::string& input){
+    int x=-1;
+    const auto parsed=std::from_chars(input.data(),input.data()+input.size(),x);
+    const auto& reference=s.lab().reference();
+    if(input.empty()||parsed.ec!=std::errc{}||parsed.ptr!=input.data()+input.size()||x<0||x>=reference.width)
+        return "Column refused. Enter an integer from 0 to "+std::to_string(reference.width-1)+".";
+    const auto t=processes::observePictureColumnTrace(s,x,0,reference.height);
+    if(!t)return "Column refused: incompatible committed pictures.";
+    std::ostringstream out;
+    out<<"Column "<<t->x<<" | rows ["<<t->begin<<","<<t->end<<")\n"
+       <<"Unitless drawing cells; not physical thickness. Pending surface excluded.\n"
+       <<"Committed entries: "<<t->committedEntries<<" | pending: "<<(t->pendingSurface?"yes":"no")<<"\n"
+       <<"Changed reference -> live: "<<t->changedFromReference<<"\n";
+    if(t->bookmarked)out<<"Reference -> frozen: "<<*t->changedAtBookmark
+        <<" | frozen -> live: "<<*t->changedSinceBookmark<<"\n";
+    auto stage=[&](const char* label,const processes::ColumnTraceStage& rows){
+        out<<"\n"<<label<<" (top to bottom, end excluded)\n";
+        for(const auto& i:rows.intervals)out<<"["<<i.begin<<","<<i.end<<")  "<<matName(i.colour)<<"\n";
+    };
+    stage("ORIGINAL",t->reference);
+    if(t->bookmarked)stage("FROZEN AFTER ETCH",*t->bookmarked);
+    stage("COMMITTED LIVE",t->current);
+    return out.str();
+}
+struct ColumnDialog {
+    const Session& session;
+    int initial;
+    HWND input{},report{};
+};
+void refreshColumn(ColumnDialog& d){
+    const auto result=columnReport(d.session,authorText(d.input));
+    std::string crlf;for(char c:result){if(c=='\n')crlf+='\r';crlf+=c;}
+    SetWindowTextA(d.report,crlf.c_str());
+    SendMessageW(d.report,EM_SETSEL,0,0);
+    SendMessageW(d.report,EM_SCROLLCARET,0,0);
+}
+INT_PTR CALLBACK columnProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
+    auto* d=reinterpret_cast<ColumnDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
+    if(msg==WM_INITDIALOG){
+        d=reinterpret_cast<ColumnDialog*>(lp);SetWindowLongPtrW(wnd,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
+        SetWindowTextA(wnd,"Virtual picture column - read only");
+        auto label="Column X, 0 to "+std::to_string(d->session.lab().reference().width-1)+":";
+        authorControl(wnd,"STATIC",label.c_str(),SS_LEFT,10,9,120,12,361);
+        d->input=authorControl(wnd,"EDIT",std::to_string(d->initial).c_str(),ES_AUTOHSCROLL|WS_TABSTOP,130,7,54,17,362);
+        auto inspect=authorControl(wnd,"BUTTON","Inspect",BS_DEFPUSHBUTTON|WS_TABSTOP,190,7,63,17,363);
+        d->report=authorControl(wnd,"EDIT","",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_HSCROLL|ES_AUTOVSCROLL|ES_AUTOHSCROLL|WS_TABSTOP,10,30,345,197,364);
+        auto close=authorControl(wnd,"BUTTON","Close",BS_PUSHBUTTON|WS_TABSTOP,289,234,66,19,IDOK);
+        if(!d->input||!d->report||!inspect||!close){EndDialog(wnd,IDCANCEL);return TRUE;}
+        SendMessageW(d->input,EM_SETLIMITTEXT,12,0);
+        SendMessageW(d->report,EM_SETLIMITTEXT,200000,0);
+        SendMessageW(d->report,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(ANSI_FIXED_FONT)),TRUE);
+        refreshColumn(*d);
+        return TRUE;
+    }
+    if(msg==WM_COMMAND&&d&&LOWORD(wp)==363){refreshColumn(*d);return TRUE;}
+    if(msg==WM_CLOSE||(msg==WM_COMMAND&&(LOWORD(wp)==IDOK||LOWORD(wp)==IDCANCEL))){
+        EndDialog(wnd,IDOK);return TRUE;
+    }
+    return FALSE;
+}
+void pictureColumnAction(HWND wnd,App& a){
+    a.running=false;
+    RECT r{};GetClientRect(wnd,&r);auto l=layout(a,width(r),height(r));
+    const auto& ref=a.session.lab().reference();int x=ref.width/2;
+    for(auto im:{l.originalImage,l.currentImage})if(contains(im,a.mouseX,a.mouseY))
+        x=(a.mouseX-im.left)*ref.width/width(im);
+    try{
+        ColumnDialog d{a.session,x};NativeAuthorTemplate t;t.dialog.cy=263;
+        DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,columnProc,reinterpret_cast<LPARAM>(&d));
+        a.message="Column inspected; committed geometry and measurement windows unchanged.";
+    }catch(const std::exception& e){a.message=e.what();}
+}
 void coatingObservationAction(HWND wnd,App& a){
     a.running=false;
     try{const auto info=coatingObservationText(a.session);
@@ -1115,6 +1191,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
         else if(w=='P')a->apply(Action::FilmPatches);
         else if(w=='E')pictureEdgesAction(wnd,*a);
         else if(w=='C')a->apply(Action::PictureChanges);
+        else if(w=='T')pictureColumnAction(wnd,*a);
         else if(w==VK_ESCAPE){a->running=false;if(a->session.sequence())a->session.pauseSequence();a->message="Paused.";}else return DefWindowProcW(wnd,msg,w,p);
         InvalidateRect(wnd,nullptr,FALSE);return 0;
     case WM_MOUSEWHEEL:{
@@ -1131,7 +1208,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
             a->chamberScroll=l.viewport.move(contains(l.chamberUp,x,y)?-80:80);
             InvalidateRect(wnd,nullptr,FALSE);return 0;
         }
-        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::FreshPicture)pictureAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::PictureEdges)pictureEdgesAction(wnd,*a);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::PairedPictures)pairedPicturesAction(wnd,*a);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
+        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::FreshPicture)pictureAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::PictureEdges)pictureEdgesAction(wnd,*a);else if(b.action==Action::PictureColumn)pictureColumnAction(wnd,*a);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::PairedPictures)pairedPicturesAction(wnd,*a);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
             const auto layouts=processes::referenceLayouts(a->session.lab().reference());
             const auto* chosen=findLayout(layouts,layoutKind(b.action));
             if(!chosen)a->message="Layout unavailable for this reference; windows retained.";
@@ -1377,6 +1454,53 @@ int pictureComponentsUiWitness(){
     }catch(const std::exception& e){std::ofstream out("plasma-picture-components-ui-witness.txt");out<<"FAIL "<<assertions<<" "<<e.what()<<"\n";return 1;}
 }
 
+int pictureColumnWitness(){
+    App a;unsigned checks=0;
+    auto check=[&](bool ok,const char* why){++checks;if(!ok)throw std::runtime_error(why);};
+    auto save=[&](){std::ostringstream o;a.session.save(o);return o.str();};
+    try{
+        a.session.sample(Sample::Coating);check(a.session.select(Mode::ALD),"mode");
+        a.session.step();check(a.session.pendingSurface()!=nullptr,"actual pending");
+        auto before=save();
+        ColumnDialog d{a.session,0};NativeAuthorTemplate t;t.dialog.cy=263;
+        HWND w=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,nullptr,columnProc,reinterpret_cast<LPARAM>(&d));
+        check(w!=nullptr,"native dialog");
+        struct Guard{HWND w;~Guard(){DestroyWindow(w);}} guard{w};
+        check(!IsWindowVisible(w)&&d.report&&d.input&&(GetWindowLongPtrW(d.report,GWL_STYLE)&ES_READONLY),"hidden readonly");
+        auto displayed=[&](){std::string s(GetWindowTextLengthA(d.report)+1,'\0');s.resize(GetWindowTextA(d.report,s.data(),int(s.size())));
+            s.erase(std::remove(s.begin(),s.end(),'\r'),s.end());return s;};
+        RECT client{};GetClientRect(w,&client);
+        for(int id:{361,362,363,364,IDOK}){
+            auto c=GetDlgItem(w,id);RECT r{};check(c&&GetWindowRect(c,&r),"control exists");
+            POINT p{r.left,r.top},q{r.right,r.bottom};ScreenToClient(w,&p);ScreenToClient(w,&q);
+            check(p.x>=0&&p.y>=0&&q.x<=client.right&&q.y<=client.bottom,"control fits");
+        }
+        check(displayed()==columnReport(a.session,"0")&&displayed().find("pending: yes")!=std::string::npos,"pending excluded");
+        for(auto invalid:{"-1","1x","9999",""}){
+            SetWindowTextA(d.input,invalid);SendMessageW(w,WM_COMMAND,363,0);
+            check(displayed().find("Column refused.")==0&&displayed().find("COMMITTED LIVE")==std::string::npos,"invalid clears stale report");
+        }
+        const auto last=std::to_string(a.session.lab().reference().width-1);
+        SetWindowTextA(d.input,last.c_str());SendMessageW(w,WM_COMMAND,363,0);
+        check(displayed()==columnReport(a.session,last)&&save()==before,"valid repeat and no mutation");
+        for(int i=0;i<3;++i)a.session.step();
+        check(!a.session.pendingSurface(),"actual commit");
+        const auto& ref=a.session.lab().reference();int changedX=-1;
+        for(int x=0;x<ref.width&&changedX<0;++x)if(auto s=processes::observePictureColumnTrace(a.session,x,0,ref.height);s&&s->changedFromReference)changedX=x;
+        check(changedX>=0,"committed changed column");
+        before=save();auto chosen=std::to_string(changedX);
+        SetWindowTextA(d.input,chosen.c_str());SendMessageW(w,WM_COMMAND,363,0);
+        check(displayed()==columnReport(a.session,chosen)&&displayed().find("pending: no")!=std::string::npos&&save()==before,"live committed reread");
+        const auto l=layout(a,1144,775);auto btn=std::find_if(l.btn.begin(),l.btn.end(),[](const Button& b){return b.action==Action::PictureColumn;});
+        check(btn!=l.btn.end()&&btn->box.right<=1144,"launcher fits");
+        for(const auto& b:l.btn)if(b.action!=Action::PictureColumn){RECT cross{};check(!IntersectRect(&cross,&b.box,&btn->box),"launcher no overlap");}
+        App b;b.apply(Action::Mesa);b.apply(Action::RefEtch);b.apply(Action::Step);b.apply(Action::Checkpoint);
+        check(b.session.afterEtch()!=nullptr,"actual bookmark");
+        auto trace=columnReport(b.session,"0");
+        check(trace.find("FROZEN AFTER ETCH")!=std::string::npos&&trace.find("frozen -> live: 0")!=std::string::npos,"bookmark readout");
+        std::ofstream out("plasma-column-ui-witness.txt");out<<"PASS "<<checks<<" native hidden column dialog checks; actual committed changed column "<<changedX<<"; no scan on repaint.\n";return out?0:1;
+    }catch(const std::exception& e){std::ofstream out("plasma-column-ui-witness.txt");out<<"FAIL "<<checks<<" "<<e.what()<<"\n";return 1;}
+}
 int pictureEdgesWitness(){
     App a;a.session.sample(Sample::Coating);if(!a.session.select(Mode::ALD))return 101;
     a.session.step();
@@ -1670,6 +1794,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){
     if(std::wstring(command).find(L"--workflow-access-ui-witness")!=std::wstring::npos)return workflowAccessUiWitness();
     if(std::wstring(command).find(L"--picture-components-ui-witness")!=std::wstring::npos)return pictureComponentsUiWitness();
     if(std::wstring(command).find(L"--picture-changes-witness")!=std::wstring::npos)return pictureChangesWitness();
+    if(std::wstring(command).find(L"--picture-column-witness")!=std::wstring::npos)return pictureColumnWitness();
     if(std::wstring(command).find(L"--picture-edges-witness")!=std::wstring::npos)return pictureEdgesWitness();
     if(std::wstring(command).find(L"--picture-clipboard-witness")!=std::wstring::npos)return pictureClipboardWitness();
     if(std::wstring(command).find(L"--picture-bucket-witness")!=std::wstring::npos)return pictureBucketWitness();
