@@ -109,7 +109,7 @@ void status(const Session& s){if(s.sequence())std::cout<<s.sequenceText()<<'\n';
 int main(){
     Session s;CardPlan plan;std::optional<FreshPictureDraft> picture;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | field-projection | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | picture begin|add SHAPE X Y W H COLOUR MATCH single|mirror|undo|redo|preview|accept FRESH|cancel | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | field-projection | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | picture begin|add SHAPE X Y W H COLOUR MATCH single|mirror|bucket X Y W H SEED_X SEED_Y COLOUR [allow-boundary]|undo|redo|preview|accept FRESH|cancel | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -185,6 +185,19 @@ int main(){
                         throw std::runtime_error("picture add rect|ellipse|diamond X Y W H COLOUR(0..7) MATCH(any|0..7) single|mirror");
                     auto r=pictureStroke(shape,x,y,w,h,colour,match,mirror,picture->source());
                     if(!r||!picture->add(*r))throw std::runtime_error("Invalid picture stroke; draft retained.");
+                }else if(action=="bucket"){
+                    if(!picture)throw std::runtime_error("Begin a fresh picture draft first.");
+                    std::string x,y,w,h,sx,sy,c,flag;
+                    if(!(in>>x>>y>>w>>h>>sx>>sy>>c))throw std::runtime_error("picture bucket X Y W H SEED_X SEED_Y COLOUR [allow-boundary]");
+                    bool overrideBoundary=false;
+                    if(in>>flag){if(flag!="allow-boundary"||(in>>extra))throw std::runtime_error("Invalid bucket override.");overrideBoundary=true;}
+                    auto op=pictureBucket(x,y,w,h,sx,sy,c,overrideBoundary,picture->source());
+                    if(!op)throw std::runtime_error("Invalid bucket coordinates.");
+                    auto preview=picture->bucketPreview(*op);
+                    if(preview.status==examples::BucketStatus::Boundary){
+                        std::cout<<"Boundary refused; "<<preview.selected.size()<<" selected; draft unchanged. Explicit allow-boundary permits it.\n";
+                    }else if(!picture->addBucket(*op))throw std::runtime_error("Invalid, same-colour or full draft; unchanged.");
+                    else std::cout<<"Draft bucket: "<<preview.selected.size()<<" coordinates; committed picture unchanged.\n";
                 }else if(action=="accept"){
                     std::string confirm;if(!(in>>confirm)||(in>>extra)||confirm!="FRESH"||!picture||!picture->accept(s,true))
                         throw std::runtime_error("Fresh nonempty unchanged-source draft and explicit FRESH confirmation required.");
@@ -201,8 +214,8 @@ int main(){
                         if(!picture)throw std::runtime_error("No picture draft.");
                         auto preview=picture->preview();if(!preview)throw std::runtime_error("Invalid picture draft.");
                         section(preview->picture);
-                        std::cout<<"Draft only; "<<preview->changedCoordinates<<" changed picture coordinates; "<<preview->strokes.size()<<" strokes; "<<picture->redoCount()<<" redo available.\n";
-                    }else throw std::runtime_error("picture begin|add|undo|redo|preview|accept FRESH|cancel");
+                        std::cout<<"Draft only; "<<preview->changedCoordinates<<" changed picture coordinates; "<<preview->strokes.size()<<" edits; "<<picture->redoCount()<<" redo available.\n";
+                    }else throw std::runtime_error("picture begin|add|bucket|undo|redo|preview|accept FRESH|cancel");
                 }
             }
             else if(cmd=="pair-picture"){

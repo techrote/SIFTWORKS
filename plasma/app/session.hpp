@@ -13,7 +13,7 @@
 #include "examples/nanogrowth_fixture.hpp"
 #include "examples/beam_fixture.hpp"
 #include "examples/layer_gallery.hpp"
-#include "examples/fresh_picture_stencil.hpp"
+#include "app/picture_operations.hpp"
 #include "processes/beam_exchange.hpp"
 #include "processes/workflow_readout.hpp"
 #include <iomanip>
@@ -510,7 +510,14 @@ public:
     // sequence plans or an aligned severity plane. Never edits live cells.
     bool authorFreshPicture(const Section& expected,std::span<const examples::PictureStroke> strokes){
         if(sequence_||surface_||lab_.tick()||afterEtch_||lab_.reference()!=expected)return false;
-        auto preview=examples::acceptFreshPicture(expected,lab_.reference(),strokes);
+        return installFreshPicture(examples::acceptFreshPicture(expected,lab_.reference(),strokes));
+    }
+    bool authorFreshPicture(const Section& expected,std::span<const PictureOperation> ops){
+        if(sequence_||surface_||lab_.tick()||afterEtch_||lab_.reference()!=expected)return false;
+        return installFreshPicture(previewPictureOperations(expected,ops));
+    }
+private:
+    bool installFreshPicture(std::optional<examples::FreshPicturePreview> preview){
         if(!preview||!preview->changedCoordinates)return false;
         preview->picture.specimen="Fresh fictional colour picture";
         Session next;
@@ -524,6 +531,7 @@ public:
         *this=std::move(next);
         return true;
     }
+public:
     bool canEditMask()const{
         const auto& r=lab_.reference();
         if(sequence_||surface_||lab_.tick()!=0||r.width!=96||r.height!=58)return false;

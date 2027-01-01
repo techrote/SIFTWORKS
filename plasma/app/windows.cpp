@@ -735,11 +735,12 @@ struct PictureDialog {
     std::array<HWND,8> fields{};
     HWND status=nullptr;
     HWND undo=nullptr,redo=nullptr;
+    HWND seedX=nullptr,seedY=nullptr,boundary=nullptr;
     std::optional<examples::FreshPicturePreview> preview;
 };
 void updatePictureDraft(HWND wnd,PictureDialog& d){
     d.preview=d.draft.preview();
-    const auto text=d.preview?std::to_string(d.preview->strokes.size())+" strokes / "+
+    const auto text=d.preview?std::to_string(d.preview->strokes.size())+(d.draft.hasBucket()?" edits / ":" strokes / ")+
         std::to_string(d.preview->changedCoordinates)+" changed / "+std::to_string(d.draft.redoCount())+" redo (draft only)":"Invalid draft.";
     SetWindowTextA(d.status,text.c_str());
     EnableWindow(d.undo,d.draft.canUndo());EnableWindow(d.redo,d.draft.canRedo());
@@ -766,6 +767,13 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         d->redo=authorControl(wnd,"BUTTON","Redo",BS_PUSHBUTTON|WS_TABSTOP,149,145,57,19,332);
         authorControl(wnd,"BUTTON","Accept fresh",BS_PUSHBUTTON|WS_TABSTOP,211,145,83,19,IDOK);
         authorControl(wnd,"BUTTON","Cancel",BS_PUSHBUTTON|WS_TABSTOP,299,145,56,19,IDCANCEL);
+        authorControl(wnd,"STATIC","Bucket uses X/Y/W/H + Colour above; seed is absolute.",SS_LEFT,10,172,345,12);
+        authorControl(wnd,"STATIC","Seed X",SS_LEFT,10,187,40,12);
+        authorControl(wnd,"STATIC","Seed Y",SS_LEFT,95,187,40,12);
+        d->seedX=authorControl(wnd,"EDIT","0",ES_AUTOHSCROLL|WS_TABSTOP,50,185,40,17,308);
+        d->seedY=authorControl(wnd,"EDIT","0",ES_AUTOHSCROLL|WS_TABSTOP,135,185,40,17,309);
+        d->boundary=authorControl(wnd,"BUTTON","Allow boundary",BS_AUTOCHECKBOX|WS_TABSTOP,180,185,87,17,310);
+        authorControl(wnd,"BUTTON","Add bucket",BS_PUSHBUTTON|WS_TABSTOP,275,185,80,19,333);
         updatePictureDraft(wnd,*d);return TRUE;
     }
     if(!d)return FALSE;
@@ -796,6 +804,20 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         if(!r||!d->draft.add(*r)){SetWindowTextA(d->status,"Invalid stroke; existing draft retained.");return TRUE;}
         updatePictureDraft(wnd,*d);return TRUE;
     }
+    case 333:{
+        const bool allow=SendMessageW(d->boundary,BM_GETCHECK,0,0)==BST_CHECKED;
+        SendMessageW(d->boundary,BM_SETCHECK,BST_UNCHECKED,0);
+        auto op=pictureBucket(authorText(d->fields[1]),authorText(d->fields[2]),authorText(d->fields[3]),
+            authorText(d->fields[4]),authorText(d->seedX),authorText(d->seedY),authorText(d->fields[5]),allow,d->draft.source());
+        if(!op){SetWindowTextA(d->status,"Invalid bucket; draft retained.");return TRUE;}
+        auto p=d->draft.bucketPreview(*op);
+        if(p.status==examples::BucketStatus::Boundary){
+            auto status="Boundary refused: "+std::to_string(p.selected.size())+" selected. Draft unchanged.";
+            SetWindowTextA(d->status,status.c_str());return TRUE;
+        }
+        if(!d->draft.addBucket(*op)){SetWindowTextA(d->status,"Invalid, same-colour or full draft; unchanged.");return TRUE;}
+        updatePictureDraft(wnd,*d);return TRUE;
+    }
     case 331:d->draft.undo();updatePictureDraft(wnd,*d);return TRUE;
     case 332:d->draft.redo();updatePictureDraft(wnd,*d);return TRUE;
     case IDOK:
@@ -811,7 +833,7 @@ void pictureAction(HWND wnd,App& a){
     a.running=false;
     auto draft=FreshPictureDraft::begin(a.session);
     if(!draft){a.message="Fresh undamaged tick-zero picture required; worked trial retained.";return;}
-    PictureDialog edit{std::move(*draft)};NativeAuthorTemplate t;
+    PictureDialog edit{std::move(*draft)};NativeAuthorTemplate t;t.dialog.cy=211;
     const auto outcome=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,pictureProc,
                                                reinterpret_cast<LPARAM>(&edit));
     if(outcome!=IDOK){a.message="Picture draft cancelled; specimen unchanged.";return;}
@@ -1062,6 +1084,41 @@ bool capture(const App& a,const char* path){
 }
 // Bounded native control/layout witness. The modeless test dialogs omit
 // WS_VISIBLE and never receive human input. No foreground interaction.
+int pictureBucketWitness(){
+    Session s;const auto before=pictureSnapshot(s);
+    auto draft=FreshPictureDraft::begin(s);if(!draft)return 61;
+    PictureDialog data{std::move(*draft)};NativeAuthorTemplate t;t.dialog.cy=211;
+    HWND w=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,nullptr,pictureProc,reinterpret_cast<LPARAM>(&data));
+    if(!w)return 62;
+    auto finish=[&](int code){DestroyWindow(w);return code;};
+    if(IsWindowVisible(w))return finish(63);
+    RECT client{};GetClientRect(w,&client);
+    for(int id:{300,301,302,303,304,305,306,307,308,309,310,330,331,332,333,IDOK,IDCANCEL}){
+        HWND c=GetDlgItem(w,id);RECT r{};if(!c||!GetWindowRect(c,&r))return finish(64);
+        POINT a{r.left,r.top},b{r.right,r.bottom};ScreenToClient(w,&a);ScreenToClient(w,&b);
+        if(a.x<0||a.y<0||b.x>client.right||b.y>client.bottom)return finish(65);
+    }
+    const auto orig=unsigned(data.draft.source().at(0,0));
+    const auto col=std::to_string((orig+1)%material_count);
+    SetWindowTextA(data.fields[5],col.c_str());
+    SendMessageW(w,WM_COMMAND,333,0);
+    if(data.draft.canUndo()||data.preview->changedCoordinates||pictureSnapshot(s)!=before||
+        authorText(data.status).find("Boundary refused")!=0)return finish(66);
+    SendMessageW(data.boundary,BM_SETCHECK,BST_CHECKED,0);
+    SendMessageW(w,WM_COMMAND,333,0);
+    if(!data.draft.canUndo()||data.preview->changedCoordinates!=1||
+       SendMessageW(data.boundary,BM_GETCHECK,0,0)!=BST_UNCHECKED||pictureSnapshot(s)!=before)return finish(67);
+    const auto painted=data.preview->picture;
+    SendMessageW(w,WM_COMMAND,331,0);
+    if(data.preview->changedCoordinates||!IsWindowEnabled(data.redo))return finish(68);
+    SendMessageW(w,WM_COMMAND,333,0);
+    if(data.draft.canUndo()||!data.draft.canRedo())return finish(69);
+    SendMessageW(w,WM_COMMAND,332,0);
+    if(data.preview->picture!=painted||pictureSnapshot(s)!=before)return finish(70);
+    if(!data.draft.accept(s,true)||s.lab().reference().cells!=painted.cells)return finish(71);
+    std::ofstream out("plasma-picture-bucket-witness.txt");out<<"Hidden Win32 native bucket controls, boundary refusal, per-edit override reset, mixed history undo/redo, unchanged source and canonical accept passed.\n";
+    return finish(out?0:72);
+}
 int authoringWitness(){
     auto controlsFit=[](HWND wnd,AuthoringDialog& data){
         RECT client{};GetClientRect(wnd,&client);
@@ -1240,6 +1297,7 @@ int witness(){
 
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){
+    if(std::wstring(command).find(L"--picture-bucket-witness")!=std::wstring::npos)return pictureBucketWitness();
     if(std::wstring(command).find(L"--authoring-witness")!=std::wstring::npos)return authoringWitness();
     if(std::wstring(command).find(L"--witness")!=std::wstring::npos)return witness();
     SetProcessDPIAware();App a;WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"SiftworksPlasmaLab";

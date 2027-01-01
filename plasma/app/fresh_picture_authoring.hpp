@@ -26,12 +26,23 @@ inline std::optional<examples::PictureStroke> pictureStroke(
     if(!examples::validPictureStroke(source,r))return {};
     return r;
 }
+inline std::optional<examples::BucketFill> pictureBucket(
+        std::string_view x,std::string_view y,std::string_view w,std::string_view h,
+        std::string_view sx,std::string_view sy,std::string_view colour,bool overrideBoundary,
+        const Section& source){
+    auto xx=authoringNumber(x,0,source.width),yy=authoringNumber(y,0,source.height);
+    auto ww=authoringNumber(w,1,source.width),hh=authoringNumber(h,1,source.height);
+    auto aa=authoringNumber(sx,0,source.width),bb=authoringNumber(sy,0,source.height);
+    auto cc=authoringNumber(colour,0,material_count-1);
+    if(!xx||!yy||!ww||!hh||!aa||!bb||!cc)return {};
+    return examples::BucketFill{{int(*xx),int(*yy),int(*ww),int(*hh)},int(*aa),int(*bb),static_cast<Material>(*cc),!overrideBoundary};
+}
 inline std::string pictureSnapshot(const Session& session){std::ostringstream out;session.save(out);return out.str();}
 class FreshPictureDraft {
     Section source_;
     std::string snapshot_;
-    std::vector<examples::PictureStroke> strokes_;
-    std::vector<examples::PictureStroke> redo_;
+    std::vector<PictureOperation> operations_;
+    std::vector<PictureOperation> redo_;
 public:
     static std::optional<FreshPictureDraft> begin(const Session& session){
         if(session.sequence()||session.pendingSurface()||session.lab().tick()||session.afterEtch()||
@@ -39,26 +50,42 @@ public:
         FreshPictureDraft d;d.source_=session.lab().reference();d.snapshot_=pictureSnapshot(session);return d;
     }
     const Section& source()const{return source_;}
-    const auto& strokes()const{return strokes_;}
-    bool add(examples::PictureStroke r){
-        if(strokes_.size()>=examples::maxPictureStrokes||!examples::validPictureStroke(source_,r))return false;
-        strokes_.push_back(r);redo_.clear();return true;
+    // Legacy stencil-only inspection; mixed history is exposed by operations().
+    auto strokes()const{std::vector<examples::PictureStroke> out;
+        for(const auto& op:operations_)if(auto* r=std::get_if<examples::PictureStroke>(&op))out.push_back(*r);
+        return out;
     }
-    bool canUndo()const{return !strokes_.empty();}
+    const auto& operations()const{return operations_;}
+    bool hasBucket()const{return std::any_of(operations_.begin(),operations_.end(),
+        [](const auto& op){return std::holds_alternative<examples::BucketFill>(op);});}
+    examples::BucketPreview bucketPreview(const examples::BucketFill& op)const{
+        auto p=preview();if(!p)return {};
+        return examples::previewFreshBucket(p->picture,op);
+    }
+    bool addBucket(const examples::BucketFill& op){
+        if(operations_.size()>=examples::maxPictureStrokes||
+            bucketPreview(op).status!=examples::BucketStatus::Changed)return false;
+        operations_.push_back(op);redo_.clear();return true;
+    }
+    bool add(examples::PictureStroke r){
+        if(operations_.size()>=examples::maxPictureStrokes||!examples::validPictureStroke(source_,r))return false;
+        operations_.push_back(r);redo_.clear();return true;
+    }
+    bool canUndo()const{return !operations_.empty();}
     bool canRedo()const{return !redo_.empty();}
     std::size_t redoCount()const{return redo_.size();}
     bool undo(){
         if(!canUndo())return false;
-        redo_.push_back(strokes_.back());strokes_.pop_back();return true;
+        redo_.push_back(operations_.back());operations_.pop_back();return true;
     }
     bool redo(){
-        if(!canRedo()||strokes_.size()>=examples::maxPictureStrokes)return false;
-        strokes_.push_back(redo_.back());redo_.pop_back();return true;
+        if(!canRedo()||operations_.size()>=examples::maxPictureStrokes)return false;
+        operations_.push_back(redo_.back());redo_.pop_back();return true;
     }
-    auto preview()const{return examples::previewFreshPicture(source_,strokes_);}
+    std::optional<examples::FreshPicturePreview> preview()const{return previewPictureOperations(source_,operations_);}
     bool accept(Session& current,bool explicitlyFresh)const{
         if(!explicitlyFresh||snapshot_!=pictureSnapshot(current))return false;
-        return current.authorFreshPicture(source_,strokes_);
+        return current.authorFreshPicture(source_,operations_);
     }
 };
 } // namespace sift::plasma::app
