@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "app/virtual_authoring.hpp"
+#include "examples/fresh_picture_canvas.hpp"
 #include <string>
 #include <sstream>
 
@@ -36,6 +37,17 @@ inline std::optional<examples::BucketFill> pictureBucket(
     auto cc=authoringNumber(colour,0,material_count-1);
     if(!xx||!yy||!ww||!hh||!aa||!bb||!cc)return {};
     return examples::BucketFill{{int(*xx),int(*yy),int(*ww),int(*hh)},int(*aa),int(*bb),static_cast<Material>(*cc),!overrideBoundary};
+}
+inline std::optional<examples::CanvasFrame> pictureCanvasFrame(
+        std::string_view x,std::string_view y,std::string_view w,std::string_view h){
+    auto parse=[](std::string_view text)->std::optional<int>{
+        int v=0;const auto result=std::from_chars(text.data(),text.data()+text.size(),v);
+        if(text.empty()||result.ec!=std::errc{}||result.ptr!=text.data()+text.size()||v< -511||v>512)return {};
+        return v;
+    };
+    auto xx=parse(x),yy=parse(y);auto ww=authoringNumber(w,1,512),hh=authoringNumber(h,1,512);
+    if(!xx||!yy||!ww||!hh)return {};
+    return examples::CanvasFrame{*xx,*yy,int(*ww),int(*hh)};
 }
 inline std::string pictureSnapshot(const Session& session){std::ostringstream out;session.save(out);return out.str();}
 class FreshPictureDraft {
@@ -83,6 +95,23 @@ public:
         PictureOperation op=std::move(edit);
         if(!previewPictureOperations(p->picture,std::span(&op,1)))return false;
         operations_.push_back(std::move(op));redo_.clear();return true;
+    }
+    // A reviewed frame belongs to one exact current draft picture and frame.
+    // The ordinary palette replacement operation retains undo/redo semantics.
+    bool stageCanvas(const Section& reviewedSource,const examples::CanvasPreview& reviewed,
+                     examples::CanvasFrame submitted,bool allowCrop){
+        const auto current=preview();
+        if(!current||submitted!=reviewed.frame)return false;
+        const auto accepted=examples::acceptFreshCanvas(reviewedSource,current->picture,submitted,
+            allowCrop?examples::CanvasCropPolicy::AllowReviewedOccupiedCrop:
+                      examples::CanvasCropPolicy::PreserveOccupied);
+        if(!accepted||accepted->picture!=reviewed.picture||accepted->retained!=reviewed.retained||
+           accepted->discarded!=reviewed.discarded||accepted->emptyPadding!=reviewed.emptyPadding||
+           accepted->occupiedDiscarded!=reviewed.occupiedDiscarded)return false;
+        if(accepted->picture.width==current->picture.width&&accepted->picture.height==current->picture.height&&
+           accepted->picture.cells==current->picture.cells)return false;
+        auto text=examples::encodePictureClipboard(accepted->picture);
+        return text&&addClipboard({std::move(*text),0,0,examples::MotifPaste::ReplaceAll,true});
     }
     bool canUndo()const{return !operations_.empty();}
     bool canRedo()const{return !redo_.empty();}

@@ -789,6 +789,88 @@ void setPictureClipboardText(HWND ctrl,const std::string& text){
     for(char c:text){if(c=='\n')native+='\r';native+=c;}
     SetWindowTextA(ctrl,native.c_str());
 }
+struct CanvasFrameDialog {
+    Section source;
+    std::array<HWND,4> fields{};
+    HWND status=nullptr,consent=nullptr,apply=nullptr;
+    std::optional<examples::CanvasPreview> reviewed;
+    std::optional<examples::CanvasFrame> submitted;
+    bool allowCrop=false;
+};
+std::optional<examples::CanvasFrame> canvasFields(const CanvasFrameDialog& d){
+    return pictureCanvasFrame(authorText(d.fields[0]),authorText(d.fields[1]),
+        authorText(d.fields[2]),authorText(d.fields[3]));
+}
+void invalidateCanvasReview(HWND wnd,CanvasFrameDialog& d){
+    d.reviewed.reset();d.submitted.reset();d.allowCrop=false;
+    SendMessageW(d.consent,BM_SETCHECK,BST_UNCHECKED,0);
+    EnableWindow(d.consent,FALSE);EnableWindow(d.apply,FALSE);
+    SetWindowTextA(d.status,"Frame changed; review again.");
+    InvalidateRect(wnd,nullptr,FALSE);
+}
+std::string canvasCensus(const examples::CanvasPreview& p){
+    std::string s="Padding: "+std::to_string(p.emptyPadding)+"; discarded occupied: "+
+        std::to_string(p.occupiedDiscarded)+"\r\nDiscarded by colour:";
+    for(unsigned i=0;i<material_count;++i)s+=" "+std::to_string(i)+":"+std::to_string(p.discarded[i]);
+    return s;
+}
+INT_PTR CALLBACK canvasFrameProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
+    auto* d=reinterpret_cast<CanvasFrameDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
+    if(msg==WM_INITDIALOG){
+        d=reinterpret_cast<CanvasFrameDialog*>(lp);SetWindowLongPtrW(wnd,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
+        SetWindowTextA(wnd,"Review fictional canvas frame");
+        authorControl(wnd,"STATIC","Negative X/Y pad; positive X/Y crop. No scaling.",SS_LEFT,10,7,345,12);
+        const char* labels[]={"Origin X","Origin Y","Width","Height"};
+        const std::string values[]={"0","0",std::to_string(d->source.width),std::to_string(d->source.height)};
+        for(int i=0;i<4;++i){
+            authorControl(wnd,"STATIC",labels[i],SS_LEFT,10+75*i,23,70,12);
+            d->fields[i]=authorControl(wnd,"EDIT",values[i].c_str(),ES_AUTOHSCROLL|WS_TABSTOP,10+75*i,36,70,17,380+i);
+        }
+        authorControl(wnd,"BUTTON","Review",BS_PUSHBUTTON|WS_TABSTOP,310,36,45,17,384);
+        d->status=authorControl(wnd,"STATIC","Review the frame before staging.",SS_LEFT,10,109,345,29);
+        d->consent=authorControl(wnd,"BUTTON","Allow reviewed occupied crop",BS_AUTOCHECKBOX|WS_TABSTOP,10,143,180,17,385);
+        d->apply=authorControl(wnd,"BUTTON","Stage frame",BS_PUSHBUTTON|WS_TABSTOP,209,143,76,19,IDOK);
+        authorControl(wnd,"BUTTON","Cancel",BS_PUSHBUTTON|WS_TABSTOP,299,143,56,19,IDCANCEL);
+        EnableWindow(d->consent,FALSE);EnableWindow(d->apply,FALSE);return TRUE;
+    }
+    if(!d)return FALSE;
+    if(msg==WM_PAINT){
+        PAINTSTRUCT ps{};auto dc=BeginPaint(wnd,&ps);RECT r{10,57,355,105};MapDialogRect(wnd,&r);fill(dc,r,RGB(30,35,44));
+        if(d->reviewed){const auto& p=d->reviewed->picture;
+            const double scale=std::min(double(width(r))/p.width,double(height(r))/p.height);
+            const int iw=std::max(1,int(p.width*scale)),ih=std::max(1,int(p.height*scale));
+            pixels(dc,box(r.left+(width(r)-iw)/2,r.top+(height(r)-ih)/2,iw,ih),p,false);}
+        EndPaint(wnd,&ps);return TRUE;
+    }
+    if(msg!=WM_COMMAND)return FALSE;
+    if(LOWORD(wp)>=380&&LOWORD(wp)<=383&&HIWORD(wp)==EN_CHANGE){
+        if(d->status)invalidateCanvasReview(wnd,*d);
+        return TRUE;
+    }
+    switch(LOWORD(wp)){
+    case 384:{
+        invalidateCanvasReview(wnd,*d);
+        const auto f=canvasFields(*d);
+        if(f)d->reviewed=examples::previewFreshCanvas(d->source,*f);
+        if(!d->reviewed){SetWindowTextA(d->status,"Invalid or non-overlapping frame.");return TRUE;}
+        SetWindowTextA(d->status,canvasCensus(*d->reviewed).c_str());
+        EnableWindow(d->consent,d->reviewed->occupiedDiscarded!=0);
+        EnableWindow(d->apply,d->reviewed->occupiedDiscarded==0);InvalidateRect(wnd,nullptr,FALSE);return TRUE;
+    }
+    case 385:
+        EnableWindow(d->apply,d->reviewed&&(!d->reviewed->occupiedDiscarded||
+            SendMessageW(d->consent,BM_GETCHECK,0,0)==BST_CHECKED));return TRUE;
+    case IDOK:{
+        auto actual=canvasFields(*d);
+        const bool consent=SendMessageW(d->consent,BM_GETCHECK,0,0)==BST_CHECKED;
+        if(!d->reviewed||!actual||*actual!=d->reviewed->frame){invalidateCanvasReview(wnd,*d);return TRUE;}
+        if(d->reviewed->occupiedDiscarded&&!consent){SetWindowTextA(d->status,canvasCensus(*d->reviewed).c_str());return TRUE;}
+        d->submitted=*actual;d->allowCrop=consent;EndDialog(wnd,IDOK);return TRUE;
+    }
+    case IDCANCEL:EndDialog(wnd,IDCANCEL);return TRUE;
+    }
+    return FALSE;
+}
 INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
     auto* d=reinterpret_cast<PictureDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
     if(msg==WM_INITDIALOG){
@@ -830,7 +912,8 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         SendMessageW(d->pasteRule,CB_SETCURSEL,0,0);
         authorControl(wnd,"BUTTON","Stamp text",BS_PUSHBUTTON|WS_TABSTOP,231,275,62,19,336);
         authorControl(wnd,"BUTTON","New ref",BS_PUSHBUTTON|WS_TABSTOP,297,275,58,19,337);
-        authorControl(wnd,"STATIC","Copy/paste text manually. New ref stages replacement, then Accept fresh.",SS_LEFT,10,298,345,12);
+        authorControl(wnd,"STATIC","New ref stages replacement; Accept fresh commits.",SS_LEFT,10,298,255,12);
+        authorControl(wnd,"BUTTON","Canvas frame...",BS_PUSHBUTTON|WS_TABSTOP,269,295,86,17,338);
         updatePictureDraft(wnd,*d);return TRUE;
     }
     if(!d)return FALSE;
@@ -899,6 +982,16 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
             SetWindowTextA(d->status,"Invalid, no-op or out-of-bounds picture text; draft retained.");return TRUE;
         }
         updatePictureDraft(wnd,*d);return TRUE;
+    }
+    case 338:{
+        if(!d->preview)return TRUE;
+        CanvasFrameDialog frame{d->preview->picture};NativeAuthorTemplate t;t.dialog.cy=169;
+        const auto result=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,canvasFrameProc,reinterpret_cast<LPARAM>(&frame));
+        if(result==IDOK&&frame.reviewed&&frame.submitted){
+            if(d->draft.stageCanvas(frame.source,*frame.reviewed,*frame.submitted,frame.allowCrop))updatePictureDraft(wnd,*d);
+            else SetWindowTextA(d->status,"No-op, stale or invalid frame; draft unchanged.");
+        }
+        return TRUE;
     }
     case 331:d->draft.undo();updatePictureDraft(wnd,*d);return TRUE;
     case 332:d->draft.redo();updatePictureDraft(wnd,*d);return TRUE;
@@ -1630,6 +1723,79 @@ int pictureEdgesWitness(){
     out<<"Hidden native read-only edge dialog: controls fit; full pending-excluded report exact; live save unchanged; launch button fits and does not overlap.\n";
     return finish(out?0:110);
 }
+int pictureCanvasUiWitness(){
+    Session s;const auto before=pictureSnapshot(s);
+    auto draft=FreshPictureDraft::begin(s);if(!draft)return 180;
+    const auto source=draft->preview()->picture;
+    CanvasFrameDialog data{source};NativeAuthorTemplate t;t.dialog.cy=169;
+    HWND w=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,nullptr,canvasFrameProc,reinterpret_cast<LPARAM>(&data));
+    if(!w)return 181;
+    auto finish=[&](int code){if(IsWindow(w))DestroyWindow(w);return code;};
+    if(IsWindowVisible(w))return finish(182);
+    RECT client{};GetClientRect(w,&client);
+    for(int id:{380,381,382,383,384,385,IDOK,IDCANCEL}){
+        HWND c=GetDlgItem(w,id);RECT r{};if(!c||!GetWindowRect(c,&r))return finish(183);
+        POINT a{r.left,r.top},b{r.right,r.bottom};ScreenToClient(w,&a);ScreenToClient(w,&b);
+        if(a.x<0||a.y<0||b.x>client.right||b.y>client.bottom)return finish(184);
+    }
+    auto set=[&](int i,std::string v){SetWindowTextA(data.fields[i],v.c_str());};
+    auto cmd=[&](int id){SendMessageW(w,WM_COMMAND,id,0);};
+    if(IsWindowEnabled(data.apply)||IsWindowEnabled(data.consent))return finish(185);
+    set(0,"-2");set(1,"-1");set(2,std::to_string(source.width+2));set(3,std::to_string(source.height+1));cmd(384);
+    if(!data.reviewed||data.reviewed->occupiedDiscarded||!data.reviewed->emptyPadding||
+        !IsWindowEnabled(data.apply)||IsWindowEnabled(data.consent)||pictureSnapshot(s)!=before)return finish(186);
+    auto reviewed=*data.reviewed;
+    if(!draft->stageCanvas(source,reviewed,reviewed.frame,false)||draft->preview()->picture.cells!=reviewed.picture.cells||
+        draft->preview()->picture.width!=reviewed.frame.width||pictureSnapshot(s)!=before)return finish(187);
+    if(!draft->undo()||draft->preview()->picture!=source||!draft->redo()||
+        draft->preview()->picture.cells!=reviewed.picture.cells||!draft->undo())return finish(188);
+    auto stale=reviewed.frame;stale.x=-1;
+    if(draft->stageCanvas(source,reviewed,stale,true)||draft->canUndo()||!draft->canRedo())return finish(189);
+    set(0,"0");set(1,"0");set(2,"1");set(3,"1");cmd(384);
+    if(!data.reviewed||!data.reviewed->occupiedDiscarded||!IsWindowEnabled(data.consent)||IsWindowEnabled(data.apply)||
+       GetWindowTextLengthA(data.status)<64)return finish(190);
+    auto crop=*data.reviewed;
+    if(draft->stageCanvas(source,crop,crop.frame,false)||draft->canUndo())return finish(191);
+    cmd(IDOK);if(data.submitted)return finish(192);
+    SendMessageW(data.consent,BM_SETCHECK,BST_CHECKED,0);cmd(385);
+    if(!IsWindowEnabled(data.apply))return finish(193);
+    set(2,"2");
+    if(data.reviewed||IsWindowEnabled(data.apply)||IsWindowEnabled(data.consent)||
+       SendMessageW(data.consent,BM_GETCHECK,0,0)!=BST_UNCHECKED)return finish(194);
+    cmd(IDOK);if(data.submitted)return finish(195);
+    set(2,"1");cmd(384);if(!data.reviewed||IsWindowEnabled(data.apply))return finish(196);
+    const auto old=unsigned(source.at(0,0));
+    if(!draft->add(examples::PictureStroke{0,0,1,1,examples::StencilShape::Rectangle,static_cast<Material>((old+1)%material_count)})||
+       draft->stageCanvas(source,crop,crop.frame,true)||!draft->undo())return finish(197);
+    SendMessageW(data.consent,BM_SETCHECK,BST_CHECKED,0);cmd(385);cmd(IDOK);
+    if(!data.submitted||*data.submitted!=crop.frame||!data.allowCrop||
+       !draft->stageCanvas(data.source,*data.reviewed,*data.submitted,data.allowCrop)||
+       draft->preview()->picture.cells!=crop.picture.cells||pictureSnapshot(s)!=before)return finish(198);
+    if(!draft->accept(s,true)||s.lab().reference().width!=1||s.lab().reference().height!=1||
+       s.lab().reference().cells!=crop.picture.cells||s.lab().tick()!=0)return finish(199);
+    const auto bytes=pictureSnapshot(s);std::istringstream in(bytes);bool legacy=false;
+    if(pictureSnapshot(Session::load(in,legacy))!=bytes||legacy)return finish(200);
+    Session worked;worked.step();const auto workedBytes=pictureSnapshot(worked);
+    if(FreshPictureDraft::begin(worked)||pictureSnapshot(worked)!=workedBytes)return finish(201);
+    Session pending;if(!pending.select(Mode::ALD))return finish(203);pending.step();
+    if(!pending.pendingSurface()||FreshPictureDraft::begin(pending))return finish(204);
+    Session sequence;if(!sequence.authorSequence({{Mode::ReferenceEtch,0,1,1},{Mode::ReferenceDeposit,0,1,1}})||
+        FreshPictureDraft::begin(sequence))return finish(205);
+    Session outer;auto outerDraft=FreshPictureDraft::begin(outer);if(!outerDraft)return finish(206);
+    PictureDialog outerData{std::move(*outerDraft)};NativeAuthorTemplate outerTemplate;outerTemplate.dialog.cy=316;
+    HWND outerW=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&outerTemplate.dialog,nullptr,pictureProc,
+        reinterpret_cast<LPARAM>(&outerData));
+    if(!outerW)return finish(207);
+    RECT outerRect{},buttonRect{};GetClientRect(outerW,&outerRect);
+    const auto outerButton=GetDlgItem(outerW,338);
+    bool fits=outerButton&&GetWindowRect(outerButton,&buttonRect);
+    if(fits){POINT a{buttonRect.left,buttonRect.top},b{buttonRect.right,buttonRect.bottom};ScreenToClient(outerW,&a);
+        ScreenToClient(outerW,&b);fits=a.x>=0&&a.y>=0&&b.x<=outerRect.right&&b.y<=outerRect.bottom;}
+    DestroyWindow(outerW);if(!fits)return finish(208);
+    std::ofstream out("plasma-canvas-ui-witness.txt");
+    out<<"Hidden Win32 fictional canvas: reviewed padding, occupied crop census, consent refusal and invalidation, source and frame binding, undo/redo, fresh acceptance and byte-exact reopen, worked/pending/sequence refusal and outer button fit passed.\\n";
+    return finish(out?0:202);
+}
 int pictureBucketWitness(){
     Session s;const auto before=pictureSnapshot(s);
     auto draft=FreshPictureDraft::begin(s);if(!draft)return 61;
@@ -1893,6 +2059,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){
     if(std::wstring(command).find(L"--picture-column-witness")!=std::wstring::npos)return pictureColumnWitness();
     if(std::wstring(command).find(L"--picture-motif-witness")!=std::wstring::npos)return pictureMotifWitness();
     if(std::wstring(command).find(L"--picture-edges-witness")!=std::wstring::npos)return pictureEdgesWitness();
+    if(std::wstring(command).find(L"--picture-canvas-ui-witness")!=std::wstring::npos)return pictureCanvasUiWitness();
     if(std::wstring(command).find(L"--picture-clipboard-witness")!=std::wstring::npos)return pictureClipboardWitness();
     if(std::wstring(command).find(L"--picture-bucket-witness")!=std::wstring::npos)return pictureBucketWitness();
     if(std::wstring(command).find(L"--authoring-witness")!=std::wstring::npos)return authoringWitness();
