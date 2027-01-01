@@ -175,3 +175,16 @@ add_test(NAME siftworks-plasma-clipboard-edge COMMAND siftworks-plasma-clipboard
 add_executable(siftworks-plasma-picture-edge-ui-check host/picture_edge_ui_witness.cpp)
 target_link_libraries(siftworks-plasma-picture-edge-ui-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-picture-edge-ui COMMAND siftworks-plasma-picture-edge-ui-check)
+
+# Actual portable console workflow; no Python dependency for the application.
+find_package(Python3 3.9 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    if(WIN32)
+        set(picture_changes_console_target siftworks-plasma-console)
+    else()
+        set(picture_changes_console_target siftworks-plasma)
+    endif()
+    add_test(NAME siftworks-plasma-picture-changes-console
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/host/picture_changes_console_witness.py"
+            "$<TARGET_FILE:${picture_changes_console_target}>")
+endif()

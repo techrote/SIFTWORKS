@@ -9,6 +9,7 @@
 #include "app/paired_picture_inspection.hpp"
 #include "app/fresh_picture_authoring.hpp"
 #include "app/picture_edge_inspection.hpp"
+#include "app/picture_change_inspection.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -63,6 +64,27 @@ void sequenceAction(Session& s,std::istream& in){
     std::cout<<s.sequenceText()<<'\n';
 }
 void choose(Session& s,Mode m){if(!s.select(m))throw std::runtime_error("Clear the authored sequence, finish pending ALD cycle or reset incompatible trial");}
+// Console counterpart to the native GUI's committed Changes overlay. The
+// same canonical inspection owns classification, grouping and window clipping.
+void pictureChanges(const Session& s,std::istream& in){
+    int x=0,y=0;bool coordinate=false;std::string extra;
+    in>>std::ws;
+    if(!in.eof()){
+        if(!(in>>x>>y)||(in>>extra)||!s.lab().section().inside(x,y))
+            throw std::runtime_error("picture-changes [X Y]: coordinates must be inside the picture");
+        coordinate=true;
+    }
+    PictureChangeInspection inspection;inspection.toggle();
+    const auto* view=inspection.view(s);
+    if(!view)throw std::logic_error("committed picture comparison unavailable");
+    std::cout<<inspection.summary()<<'\n';
+    std::cout<<"Committed picture entries: "<<view->committedEntries
+        <<" | fictional endpoint colours only (not a physical process trajectory)\n";
+    for(const auto& band:view->regions)
+        std::cout<<"Picture window ["<<band.window.begin<<","<<band.window.end<<") | changed "<<band.changed
+            <<" | rectangles "<<band.rectangles.size()<<'\n';
+    if(coordinate)std::cout<<inspection.detail(s.lab().reference(),s.lab().section(),x,y)<<'\n';
+}
 void workflow(const Session& s){
     if(!s.afterEtch()){std::cout<<"No immutable after-etch checkpoint. Use checkpoint after etching.\n";return;}
     std::cout<<"After-etch checkpoint step "<<s.afterEtch()->tick()<<" | grid cells and orthogonal face incidences (not thickness)\n";
@@ -110,7 +132,7 @@ void status(const Session& s){if(s.sequence())std::cout<<s.sequenceText()<<'\n';
 int main(){
     Session s;CardPlan plan;std::optional<FreshPictureDraft> picture;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | field-projection | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | picture-edges | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | picture begin|add SHAPE X Y W H COLOUR MATCH single|mirror|bucket X Y W H SEED_X SEED_Y COLOUR [allow-boundary]|undo|redo|preview|accept FRESH|cancel | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | field-projection | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | picture-edges | picture-changes [X Y] | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | picture begin|add SHAPE X Y W H COLOUR MATCH single|mirror|bucket X Y W H SEED_X SEED_Y COLOUR [allow-boundary]|undo|redo|preview|accept FRESH|cancel | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -164,6 +186,7 @@ int main(){
                 std::cout<<experimentCardText(s,plan)<<'\n';
             }
             else if(cmd=="coating-observation"){std::string extra;if(in>>extra)throw std::runtime_error("coating-observation takes no arguments");std::cout<<coatingObservationText(s)<<'\n';}
+            else if(cmd=="picture-changes")pictureChanges(s,in);
             else if(cmd=="picture-edges"){std::string extra;if(in>>extra)throw std::runtime_error("picture-edges takes no arguments");std::cout<<pictureEdgeText(s)<<'\n';}
             else if(cmd=="activity-chronicle"){
                 std::string key,extra;in>>key;
