@@ -41,7 +41,8 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures, FreshPicture, PictureEdges, PictureChanges, PictureColumn, PictureMotif, BeginnerGuide, WorkspaceView };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures, FreshPicture, PictureEdges, PictureChanges, PictureColumn, PictureMotif, BeginnerGuide, WorkspaceView, DashboardSpecimens, DashboardProcesses, DashboardField, DashboardDiagnostics, DashboardWorkflow, DashboardLegacy };
+bool dashboardAction(Action a){return a>=Action::DashboardSpecimens&&a<=Action::DashboardWorkflow;}
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool layoutAction(Action a){return a>=Action::LayoutWhole&&a<=Action::LayoutBands;}
@@ -57,6 +58,7 @@ struct App {
     bool running=false, editMask=false,damageOverlay=true,editRegions=false,compareEtched=true,pictureWorkspace=false;
     int dragging=-1, mouseX=-1,mouseY=-1,chamberScroll=0;
     unsigned detail=0;
+    Action dashboardPage=Action::DashboardLegacy; // retained old own-app layout fixtures; normal launch selects Processes
     std::string message="Ready | Guide (F1) explains model scope, material cross-sections and diagnostics.";
     void knob(int n,unsigned value){
         if(!session.knob(static_cast<unsigned>(n),value)&&session.sequence())message="Authored sequence owns its mode and controls; pause/clear to edit manually.";
@@ -80,6 +82,7 @@ struct App {
         }catch(const std::exception& e){message=e.what();running=false;}
     }
     void apply(Action a){
+        if(dashboardAction(a)){dashboardPage=a;return;}
         if(modeAction(a)){
             chamberScroll=0;running=false;if(!session.select(selectedMode(a))){message="Workflow frozen: choose reference or continuous film; otherwise finish pending ALD or reset incompatible trial.";return;}if(polishMode(session.mode())&&session.lab().reference().count()[static_cast<unsigned>(Material::SiC)]==0)message="Select a SiC sample; this qualitative mode removes SiC only.";else if(deepMode(session.mode()))message="Virtual trial; choose a Si trench sample. Phase changes occur on emitting ticks.";else message="Operation changed; specimen, histories and stocks retained.";return;
         }
@@ -191,8 +194,95 @@ Layout pictureWorkspaceLayout(const App& a,int w,int h){
     l.readouts=box(20,l.current.bottom+10,w-40,112);
     return l;
 }
+std::pair<const char*,const char*> dashboardRowLabels(Action page){
+    switch(page){
+    case Action::DashboardSpecimens:return {"Reference","Geometry"};
+    case Action::DashboardProcesses:return {"Removal / polish","Film / variants"};
+    case Action::DashboardField:return {"Field model","Inspection"};
+    case Action::DashboardDiagnostics:return {"Observation","Measurement"};
+    case Action::DashboardWorkflow:return {"Experiments","History"};
+    default:return {"",""};
+    }
+}
+const char* dashboardHint(Action page){
+    switch(page){
+    case Action::DashboardSpecimens:return "Starting material geometry";
+    case Action::DashboardProcesses:return "Select qualitative model assumptions";
+    case Action::DashboardField:return "Modeled transport weights";
+    case Action::DashboardDiagnostics:return "Inspect committed lattice cell quantities";
+    case Action::DashboardWorkflow:return "Existing experiment states and history";
+    default:return "";
+    }
+}
+Layout dashboardLayout(const App& a,int w,int h){
+    Layout l;int x=20,y=68;
+    l.btn.push_back({box(w-310,10,140,28),Action::BeginnerGuide,"Model guide [F1]"});
+    l.btn.push_back({box(w-160,10,140,28),Action::WorkspaceView,"Sections [F2]"});
+    auto add=[&](int n,Action action,const char* label){l.btn.push_back({box(x,y,n,28),action,label});x+=n+6;};
+    add(100,Action::Run,a.running?"Pause [Space]":"Run [Space]");add(73,Action::Step,"Step [N]");
+    add(78,Action::Reset,"Reset [R]");add(65,Action::Save,"Save");add(65,Action::Open,"Open");
+    x=20;y=100;
+    add(145,Action::DashboardSpecimens,"01  Specimens");
+    add(145,Action::DashboardProcesses,"02  Processes");
+    add(145,Action::DashboardField,"03  Field");
+    add(145,Action::DashboardDiagnostics,"04  Diagnostics");
+    add(145,Action::DashboardWorkflow,"05  Workflow");
+    x=136;y=132;
+    auto second=[&](){x=136;y=164;};
+    switch(a.dashboardPage){
+    case Action::DashboardSpecimens:
+        add(80,Action::InP,"InP ridge");add(90,Action::Mesa,"GaN mesa");add(94,Action::Sealed,"GaN sealed");
+        add(112,Action::SiCDamaged,"SiC damaged");add(83,Action::SiCClean,"SiC clean");add(89,Action::SiCSealed,"SiC sealed");
+        add(104,Action::Trench,"Si trenches");add(95,Action::SealedTrench,"Si sealed");
+        second();add(90,Action::Coating,"Coating");add(151,Action::NanoSeeded,"Nano seeded sample");add(160,Action::NanoUnseeded,"Unseeded control");
+        add(118,Action::BeamSample,"Beam terrace");add(95,Action::EditMask,"Mask edit");add(102,Action::FreshPicture,"Edit section");break;
+    case Action::DashboardProcesses:
+        add(115,Action::RefEtch,"Reference etch");add(117,Action::ICP,"Cobra ICP-RIE");add(115,Action::RIE,"Capacitive RIE");
+        add(110,Action::PE,"Capacitive PE");add(100,Action::DRIE,"Cyclic DRIE");add(111,Action::PolishOrd,"Ordinary SiC");add(121,Action::PolishSel,"Selective PPDE");
+        second();add(120,Action::Unprotected,"Unprotected");add(95,Action::Smooth,"Straight-ray");
+        add(105,Action::Film,"Reference film");add(72,Action::PECVD,"PECVD");add(74,Action::ICPCVD,"ICPCVD");
+        add(56,Action::ALD,"ALD");add(92,Action::NanoCVD,"NanoCVD");add(99,Action::IBE,"IBE removal");add(99,Action::IBD,"IBD transfer");break;
+    case Action::DashboardField:
+        add(83,Action::FieldOff,"Field off");add(70,Action::FieldDome,"Dome");add(70,Action::FieldPlate,"Plate");
+        add(70,Action::FieldCloud,"Cloud");add(70,Action::FieldSpot,"Spot");
+        second();add(112,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");break;
+    case Action::DashboardDiagnostics:
+        add(102,Action::Compare,a.compareEtched?"Show original":"Show etched");add(118,Action::Checkpoint,"Freeze after etch");
+        add(104,Action::DamageOverlay,a.damageOverlay?"Damage on":"Damage off");
+        add(110,Action::PictureChanges,a.pictureChanges.enabled()?"Changes on [C]":"Changes [C]");
+        add(105,Action::FilmPatches,a.filmPatches.enabled()?"Patches on":"Film patches");
+        add(88,Action::PictureEdges,"Edges [E]");add(98,Action::PictureColumn,"Column [T]");add(95,Action::PictureMotif,"Motif [J]");
+        second();add(95,Action::Regions,"Edit regions");add(100,Action::LayoutWhole,"Use whole");add(104,Action::LayoutThirds,"Use thirds");
+        add(134,Action::LayoutBands,"Use visible bands");add(108,Action::PairedPictures,a.pairedPictures.enabled()?"Pair on":"Pair windows");
+        add(102,Action::Endpoint,"+300 cells");add(102,Action::Detail,"Next detail");add(100,Action::ExportReport,"Report CSV");break;
+    case Action::DashboardWorkflow:
+        add(132,Action::Sequence,"Virtual sequence");add(120,Action::Gallery,"Layer gallery");add(134,Action::ExperimentCard,"Experiment card");
+        add(158,Action::CoatingObservation,"Coating observation");
+        second();add(139,Action::ActivityChronicle,"Activity chronicle");add(122,Action::CompareSaves,"Compare saves");break;
+    default:break;
+    }
+    const int col=(w-60)/3;
+    for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),217,col-4,15);
+    const int chamberW=250,paneW=(w-64-chamberW)/2,paneH=std::max(150,h-262-(a.session.afterEtch()?210:137));
+    l.original=box(20,262,paneW,paneH);l.current=box(32+paneW,262,paneW,paneH);
+    l.chamber=box(44+paneW*2,262,chamberW,paneH);
+    const auto* field=a.session.field();
+    const auto* nano=a.session.nanoGrowth();
+    l.viewport=chamberViewport(paneH,chamberContentHeight(a.session.mode(),
+        field?int(field->spec.radius)*2+1:0,nano?int(nano->seeds().size()):0),a.chamberScroll);
+    l.chamberClip=box(l.chamber.left,l.chamber.top,chamberW,l.viewport.visibleHeight);
+    l.chamberContent=box(l.chamber.left,l.chamber.top-l.viewport.offset,chamberW,l.viewport.contentHeight);
+    if(l.viewport.scrollable()){
+        l.chamberUp=box(l.chamber.right-112,l.chamberClip.bottom+2,56,24);
+        l.chamberDown=box(l.chamber.right-56,l.chamberClip.bottom+2,56,24);
+    }
+    l.originalImage=fit(l.original,a.session.lab().reference());l.currentImage=fit(l.current,a.session.lab().section());
+    l.readouts=box(20,l.current.bottom+10,w-40,a.session.afterEtch()?190:116);
+    return l;
+}
 Layout layout(const App& a,int w,int h){
     if(a.pictureWorkspace)return pictureWorkspaceLayout(a,w,h);
+    if(dashboardAction(a.dashboardPage))return dashboardLayout(a,w,h);
     Layout l;int x=20,y=68;
     l.btn.push_back({box(w-310,10,140,28),Action::BeginnerGuide,"Model guide [F1]"});
     l.btn.push_back({box(w-160,10,140,28),Action::WorkspaceView,"Sections [F2]"});
@@ -551,6 +641,7 @@ void renderPictureWorkspace(HDC dc,const App& a,int w,int h){
 void render(HDC dc,const App& a,int w,int h){
     if(a.pictureWorkspace){renderPictureWorkspace(dc,a,w,h);return;}
     auto l=layout(a,w,h);fill(dc,box(0,0,w,h),bg);
+    const bool dashboard=dashboardAction(a.dashboardPage);
     HFONT normal=CreateFontA(-15,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,"Segoe UI");
     HFONT heading=CreateFontA(-24,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,"Segoe UI");
     auto old=SelectObject(dc,heading);
@@ -562,11 +653,17 @@ void render(HDC dc,const App& a,int w,int h){
     const auto& availableLayouts=cached.layouts;
     for(auto b:l.btn){
         const auto* choice=layoutAction(b.action)?findLayout(availableLayouts,layoutKind(b.action)):nullptr;
-        bool on=(choice&&sameWindows(a.session.regions(),choice->windows))||(b.action==Action::FieldOff&&!a.session.field())||(a.session.field()&&b.action>=Action::FieldDome&&b.action<=Action::FieldSpot&&static_cast<unsigned>(b.action)-static_cast<unsigned>(Action::FieldDome)==static_cast<unsigned>(a.session.field()->spec.family))||(b.action==Action::Run&&a.running)||(modeAction(b.action)&&selectedMode(b.action)==mode)||(b.action==Action::Regions&&a.editRegions)||(b.action==Action::Checkpoint&&a.session.afterEtch())||(b.action==Action::EditMask&&a.editMask)||(b.action==Action::DamageOverlay&&a.damageOverlay&&!lab.reference().damage.empty())||(b.action==Action::FilmPatches&&a.filmPatches.enabled())||(b.action==Action::PairedPictures&&a.pairedPictures.enabled())||(b.action==Action::PictureChanges&&a.pictureChanges.enabled());
+        bool on=(dashboard&&b.action==a.dashboardPage)||(choice&&sameWindows(a.session.regions(),choice->windows))||(b.action==Action::FieldOff&&!a.session.field())||(a.session.field()&&b.action>=Action::FieldDome&&b.action<=Action::FieldSpot&&static_cast<unsigned>(b.action)-static_cast<unsigned>(Action::FieldDome)==static_cast<unsigned>(a.session.field()->spec.family))||(b.action==Action::Run&&a.running)||(modeAction(b.action)&&selectedMode(b.action)==mode)||(b.action==Action::Regions&&a.editRegions)||(b.action==Action::Checkpoint&&a.session.afterEtch())||(b.action==Action::EditMask&&a.editMask)||(b.action==Action::DamageOverlay&&a.damageOverlay&&!lab.reference().damage.empty())||(b.action==Action::FilmPatches&&a.filmPatches.enabled())||(b.action==Action::PairedPictures&&a.pairedPictures.enabled())||(b.action==Action::PictureChanges&&a.pictureChanges.enabled());
         bool disabled=(layoutAction(b.action)&&!choice)||(b.action>=Action::FieldOff&&b.action<=Action::FieldSpot&&(lab.tick()!=0||(b.action!=Action::FieldOff&&!fieldMode(mode))))||(b.action==Action::EditMask&&!a.session.canEditMask())||(b.action==Action::Endpoint&&!polishMode(mode))||(b.action==Action::DamageOverlay&&lab.reference().damage.empty())||((b.action==Action::Detail||b.action==Action::ExportReport)&&!a.session.afterEtch());
         bordered(dc,b.box,on?active:panel);RECT r=b.box;r.left+=8;lineText(dc,r,b.label,disabled?muted:ink);
     }
-    lineText(dc,box(20,258,w-276,20),"Regions: "+regionLayoutStatus(a.session,availableLayouts)+
+    if(dashboard){
+        const auto labels=dashboardRowLabels(a.dashboardPage);
+        lineText(dc,box(790,100,w-810,28),dashboardHint(a.dashboardPage),muted);
+        lineText(dc,box(20,132,112,28),labels.first,accent);
+        lineText(dc,box(20,164,112,28),labels.second,accent);
+        lineText(dc,box(460,68,w-480,28),"Active model: "+std::string(shortName(mode))+" | "+regionLayoutStatus(a.session,availableLayouts),muted);
+    }else lineText(dc,box(20,258,w-276,20),"Regions: "+regionLayoutStatus(a.session,availableLayouts)+
         (findLayout(availableLayouts,WorkflowLayout::TwoVisibleBands)?" | masked two-band layout available":" | visible bands unavailable"),muted);
     const unsigned val[]={c.source,deepMode(mode)?0u:polishMode(mode)?(mode==Mode::PolishSelective?a.session.knobs().bias:0u):c.bias,(polishMode(mode)||deepMode(mode))?0u:c.spread};
     const std::string names[]={named(mode)?std::string(processes::tool(processMode(mode)).driveLabel):"Source (packets)",
@@ -577,7 +674,7 @@ void render(HDC dc,const App& a,int w,int h){
         lineText(dc,box(b.left,b.top-21,width(b),20),names[i]+((deepMode(mode)&&i>0)||(i==2&&polishMode(mode))?std::string{}:"  "+std::to_string(val[i])+"%"),disabled?muted:ink);
         bordered(dc,b,bg);if(val[i])fill(dc,box(b.left+2,b.top+2,(width(b)-4)*static_cast<int>(val[i])/100,height(b)-4),disabled?edge:accent);
     }
-    lineText(dc,box(20,318,w-40,20),a.editRegions?"REGION EDIT: click a column on the left image to move the nearest split.":a.editMask?"MASK EDIT ACTIVE: click a reference column to toggle mask row 17; new trial only.":beamMode(mode)?"Virtual beam; choose fresh terrace, compare source/target off and signed tilt.":mode==Mode::NanoCVD?"Seeded and unseeded trials; amber marks seed locations; Save to resume.":deepMode(mode)?"Source is adjustable; Save and Reset before changing deep-etch mode.":a.session.field()?(lab.tick()==0?"Fresh trial: click disk = source; Shift+click = sink; Ctrl+click = sink off.":"Field snapshot fixed for this modeled trial."):"Click/drag active bars; select a chamber or reference film without resetting the same specimen.",muted);
+    lineText(dc,box(20,dashboard?235:318,w-40,20),a.editRegions?"REGION EDIT: click a column on the left image to move the nearest split.":a.editMask?"MASK EDIT ACTIVE: click a reference column to toggle mask row 17; new trial only.":beamMode(mode)?"Virtual beam; choose fresh terrace, compare source/target off and signed tilt.":mode==Mode::NanoCVD?"Seeded and unseeded trials; amber marks seed locations; Save to resume.":deepMode(mode)?"Source is adjustable; Save and Reset before changing deep-etch mode.":a.session.field()?(lab.tick()==0?"Fresh trial: click disk = source; Shift+click = sink; Ctrl+click = sink off.":"Field snapshot fixed for this modeled trial."):"Normalized model controls; reference and current show categorical material occupancy.",muted);
     bordered(dc,l.original,panel);bordered(dc,l.current,panel);
     const auto* cp=a.session.afterEtch();
     const bool showEtched=cp&&a.compareEtched;
@@ -2577,7 +2674,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){
     if(std::wstring(command).find(L"--picture-bucket-witness")!=std::wstring::npos)return pictureBucketWitness();
     if(std::wstring(command).find(L"--authoring-witness")!=std::wstring::npos)return authoringWitness();
     if(std::wstring(command).find(L"--witness")!=std::wstring::npos)return witness();
-    SetProcessDPIAware();App a;WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"SiftworksPlasmaLab";
+    SetProcessDPIAware();App a;a.dashboardPage=Action::DashboardProcesses;WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"SiftworksPlasmaLab";
     if(!RegisterClassW(&wc))return 1;
     HWND wnd=CreateWindowW(wc.lpszClassName,L"SIFTWORKS Semiconductor Simulation Lab",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,835,nullptr,nullptr,instance,&a);
     if(!wnd)return 2;ShowWindow(wnd,show);UpdateWindow(wnd);

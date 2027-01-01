@@ -45,7 +45,7 @@ VOID CALLBACK actualStartupTick(HWND,UINT,UINT_PTR,DWORD){
             original=pictureSnapshot(activeApp->session);
             RECT r{};GetClientRect(w,&r);
             const auto l=layout(*activeApp,width(r),height(r));
-            q(l.btn.size()>40&&width(l.chamber)>0&&height(l.chamberClip)>0,"existing full simulator controls and diagnostics visible");
+            q(activeApp->dashboardPage==Action::DashboardProcesses&&l.btn.size()>20&&width(l.chamber)>0&&height(l.chamberClip)>0,"existing full simulator controls and diagnostics visible");
             for(auto mode:{Action::ICP,Action::RIE,Action::PE,Action::DRIE,Action::PECVD,Action::ICPCVD,Action::ALD,Action::NanoCVD,Action::IBE,Action::IBD,Action::PolishSel}){
                 q(std::any_of(l.btn.begin(),l.btn.end(),[&](const Button& b){return b.action==mode;}),"existing scientific mode selector retained");
             }
