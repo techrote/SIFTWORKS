@@ -185,3 +185,9 @@ add_executable(siftworks-plasma-picture-triptych-check tests/picture_triptych_wi
 target_link_libraries(siftworks-plasma-picture-triptych-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-picture-triptych COMMAND siftworks-plasma-picture-triptych-check)
 set_tests_properties(siftworks-plasma-picture-triptych PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture triptych PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Three committed virtual pictures: coordinate access and closure census.
+add_executable(siftworks-plasma-workflow-void-access-check tests/workflow_void_access_witness.cpp)
+target_link_libraries(siftworks-plasma-workflow-void-access-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-workflow-void-access COMMAND siftworks-plasma-workflow-void-access-check)
+set_tests_properties(siftworks-plasma-workflow-void-access PROPERTIES PASS_REGULAR_EXPRESSION "Virtual workflow void access PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
