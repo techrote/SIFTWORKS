@@ -161,3 +161,9 @@ add_executable(siftworks-plasma-picture-edge-check tests/picture_edge_witness.cp
 target_link_libraries(siftworks-plasma-picture-edge-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-picture-edge COMMAND siftworks-plasma-picture-edge-check)
 set_tests_properties(siftworks-plasma-picture-edge PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture edge census PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Exact, read-only fictional colour-change overlay using deterministic rectangular runs.
+add_executable(siftworks-plasma-picture-change-check tests/picture_change_rectangles_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-change-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-change COMMAND siftworks-plasma-picture-change-check)
+set_tests_properties(siftworks-plasma-picture-change PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture change rectangles PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
