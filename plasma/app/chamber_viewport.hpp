@@ -6,7 +6,7 @@
 namespace sift::plasma::app {
 // Pixel-only presentation policy. No session mutation, no simulation units.
 inline int chamberContentHeight(Mode mode, int fieldSpan=0, int nanoSites=0){
-    if(fieldSpan>0) return 130+std::max(100,fieldSpan);
+    if(fieldSpan>0) return 300+std::max(100,fieldSpan);
     if(beamMode(mode))return 270;
     if(mode==Mode::NanoCVD)return 40+22*(7+std::max(1,nanoSites));
     if(mode==Mode::ALD)return 350;

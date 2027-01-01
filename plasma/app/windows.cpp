@@ -10,6 +10,7 @@
 #include <windowsx.h>
 #include "app/workflow_report.hpp"
 #include "app/chamber_viewport.hpp"
+#include "app/field_projection_view.hpp"
 #include "app/region_layout.hpp"
 #include "app/readout_cache.hpp"
 #include "app/film_patch_inspection.hpp"
@@ -231,7 +232,7 @@ void legend(HDC dc,RECT card,const Section& s,bool overlay){
 }
 RECT fieldMap(RECT card,const processes::Field& f){
     const int span=int(f.spec.radius)*2+1;
-    const int unit=std::max(1,std::min(width(card)-24,height(card)-130)/span);
+    const int unit=std::max(1,std::min(width(card)-24,height(card)-300)/span);
     const int size=unit*span;
     return box(card.left+(width(card)-size)/2,card.top+31,size,size);
 }
@@ -253,7 +254,30 @@ void chamber(HDC dc,RECT card,const Session& s){
         lineText(dc,box(card.left+10,y,w,22),"Source "+std::to_string(f->source)+" / sink "+std::to_string(f->sink),ink);
         lineText(dc,box(card.left+10,y+22,w,22),"Retained "+std::to_string(f->retained),muted);
         lineText(dc,box(card.left+10,y+44,w,22),"L/N/R "+std::to_string(f->directions[0])+"/"+std::to_string(f->directions[1])+"/"+std::to_string(f->directions[2]),muted);
-        lineText(dc,box(card.left+10,y+66,w,22),"Disk weights, not packet stock",muted);
+        lineText(dc,box(card.left+10,y+66,w,22),"Section input L/N/R",accent);
+        const auto& columns=s.fieldColumns();
+        std::uint64_t columnPeak=0;for(auto col:columns)columnPeak=std::max(columnPeak,weightSum(col));
+        const int gx=card.left+10,gy=y+94,gh=32;
+        fill(dc,box(gx,gy,w,gh),RGB(15,19,26));
+        if(columnPeak)for(std::size_t i=0;i<columns.size();++i){
+            const int x0=gx+int(i*w/columns.size()),x1=gx+int((i+1)*w/columns.size());
+            int bottom=gy+gh;const COLORREF colors[]={RGB(104,167,235),RGB(85,218,165),RGB(244,176,86)};
+            std::uint64_t sum=0;for(unsigned d=0;d<3;++d){
+                sum+=columns[i][d];const int t=gy+gh-int(sum*gh/columnPeak);
+                if(t<bottom&&x1>x0)fill(dc,box(x0,t,x1-x0,bottom-t),colors[d]);
+                bottom=t;
+            }
+        }
+        const auto projection=observeFieldProjection(s);
+        int yy=gy+gh+4;
+        auto row=[&](std::string msg){lineText(dc,box(gx,yy,w,20),msg,muted);yy+=20;};
+        row("Blue L / green N / amber R");
+        for(std::size_t i=0;i<projection.regions.size();++i){
+            const auto b=s.regions()[i];
+            row("["+std::to_string(b.begin)+","+std::to_string(b.end)+") "+projectedWeights(projection.regions[i]));
+        }
+        row("Other "+projectedWeights(projection.unassigned));
+        row(weightSum(projection.total)?"Input weights, not arrivals":"Dark: no projected weight");
         return;
     }
     bordered(dc,card,panel);const auto m=s.mode();
@@ -1158,6 +1182,27 @@ int witness(){
       !capture(fieldPlate,"plasma-field-plate.bmp")||!capture(fieldSpot,"plasma-field-spot.bmp"))return 25;
     std::ostringstream fieldSave;fieldSpot.session.save(fieldSave);std::istringstream fieldIn(fieldSave.str());
     fieldSpot.session=Session::load(fieldIn,legacy);if(legacy||!fieldSpot.session.field())return 26;
+    {
+        auto& s=fieldSpot.session;
+        if(!s.setRegions({{1,12},{18,34}}))return 61;
+        const auto p=observeFieldProjection(s);
+        auto assembled=p.unassigned;
+        for(auto r:p.regions)for(unsigned d=0;d<3;++d)assembled[d]+=r[d];
+        if(p.regions.size()!=2||assembled!=p.total||p.total!=s.field()->directions||!weightSum(p.unassigned))return 62;
+        std::array<std::uint64_t,3> expected{};
+        for(int x=1;x<12;++x)for(unsigned d=0;d<3;++d)expected[d]+=s.fieldColumns()[x][d];
+        if(expected!=p.regions[0])return 63;
+        std::ostringstream before; s.save(before);
+        if(fieldProjectionText(s).find("Actual accepted cells")==std::string::npos)return 64;
+        std::ostringstream after; s.save(after);if(before.str()!=after.str())return 65;
+        fieldSpot.chamberScroll=100000;
+        if(!capture(fieldSpot,"plasma-field-projection.bmp"))return 66;
+        fieldSpot.chamberScroll=0;
+        if(!s.setRegions({{0,32},{32,64},{64,96}}))return 67;
+        App dark;dark.apply(Action::FieldSpot);auto settings=dark.session.field()->spec;settings.sourceWeight=0;
+        if(!dark.session.setField(settings)||weightSum(observeFieldProjection(dark.session).total))return 68;
+        report<<"Canonical projection: partial regions and unassigned direction totals exact; view no saved-state mutation; dark control zero; scrolled GDI rendered.\n";
+    }
     report<<"Native Stage H: actual distinct sections after matched steps, GDI disk diagnostics, authored v7 restored.\n";
     fieldSpot.apply(Action::Checkpoint);if(!fieldSpot.session.afterEtch())return 27;
     fieldSpot.apply(Action::Regions);if(!fieldSpot.session.shiftRegionBoundary(26))return 28;

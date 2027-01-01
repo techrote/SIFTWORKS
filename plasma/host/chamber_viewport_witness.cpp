@@ -28,8 +28,10 @@ int main(){
     for(int span:{9,25,65}){
         auto minimum=chamberContentHeight(Mode::ReferenceEtch,span);
         require(minimum-130>=span,"field disk cannot fit");
-        const int unit=std::max(1,std::min(226,minimum-130)/span);
-        require(31+span*unit+6+88<=minimum,"field footer overflow");
+        const int unit=std::max(1,std::min(226,minimum-300)/span);
+        // Map then four diagnostic rows, equal-width projected graph and
+        // six rows with up to three authored intervals.
+        require(31+span*unit+6+94+32+4+120<=minimum,"field projection footer overflow");
     }
     for(int sites:{0,1,5,30}){
         auto minimum=chamberContentHeight(Mode::NanoCVD,0,sites);

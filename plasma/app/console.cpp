@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/workflow_report.hpp"
+#include "app/field_projection_view.hpp"
 #include "app/region_layout.hpp"
 #include "app/experiment_card.hpp"
 #include "app/coating_observation.hpp"
@@ -108,7 +109,7 @@ void status(const Session& s){if(s.sequence())std::cout<<s.sequenceText()<<'\n';
 int main(){
     Session s;CardPlan plan;std::optional<FreshPictureDraft> picture;std::cout<<"SIFTWORKS PLASMA LAB | qualitative cell-equivalent model, not real tool settings\n"
     <<"commands: icp | rie | pe | etch | deposit | ordinary | ppde | drie | unprotected | smooth | pecvd | icpcvd | ald | coating | ibe | ibd | beam (fresh terrace) | nano | nano-seeded | nano-unseeded | inp | mesa | sealed | sic | sic-clean | sic-sealed | trench | trench-sealed (fresh trial) | mask COLUMN | endpoint"
-    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | picture begin|add SHAPE X Y W H COLOUR MATCH single|mirror|undo|redo|preview|accept FRESH|cancel | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
+    <<" | field off|dome|plate|cloud|spot [radius sx sy kx ky source sink spread] | wafer | field-projection | checkpoint | regions BEGIN END [BEGIN END ...] | layout list|whole|thirds|bands | experiment [list|plan PREP_INDEX COAT_INDEX|clear] | coating-observation | activity-chronicle [latest|PAGE] | compare-saves LEFT RIGHT BEGIN END [BEGIN END ...] | picture begin|add SHAPE X Y W H COLOUR MATCH single|mirror|undo|redo|preview|accept FRESH|cancel | pair-picture LEFT_START RIGHT_START SPAN forward|reflected | sequence define PREP SOURCE GOAL MAX_TURNS COAT SOURCE GOAL MAX_TURNS | sequence status|resume|pause|clear | workflow | report PATH | run N | step | source N | bias N | spread N | section | reference | save PATH | load PATH | reset | quit\n";
     status(s);std::string line;
     while(std::cout<<"> "&&std::getline(std::cin,line)){
         std::istringstream in(line);std::string cmd;in>>cmd;
@@ -118,6 +119,7 @@ int main(){
             else if(cmd=="step")s.step();
             else if(cmd=="sequence")sequenceAction(s,in);
             else if(cmd=="wafer")wafer(s);
+            else if(cmd=="field-projection"){std::string extra;if(in>>extra)throw std::runtime_error("field-projection takes no arguments");std::cout<<fieldProjectionText(s)<<'\n';}
             else if(cmd=="checkpoint"){if(!s.captureAfterEtch())throw std::runtime_error("checkpoint needs etch-only history and can be captured once; reset to replace");}
             else if(cmd=="regions"){
                 std::vector<processes::FeatureWindow> windows;int b,e;
