@@ -122,6 +122,10 @@ add_executable(siftworks-plasma-sequence-check host/sequence_session_witness.cpp
 target_link_libraries(siftworks-plasma-sequence-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-sequence-session COMMAND siftworks-plasma-sequence-check)
 
+add_executable(siftworks-plasma-sequence-passport-check host/sequence_passport_witness.cpp)
+target_link_libraries(siftworks-plasma-sequence-passport-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-sequence-passport COMMAND siftworks-plasma-sequence-passport-check)
+
 # Authoring editor uses canonical Session; independent boundary witness is
 # separately owned by QA and registered here alongside the editor checks.
 add_executable(siftworks-plasma-authoring-check host/virtual_authoring_witness.cpp)

@@ -300,6 +300,53 @@ public:
         return {complete?SequenceState::Complete:blocked?SequenceState::Blocked:
             sequencePaused_?SequenceState::Paused:SequenceState::Ready,stage,turns,accepted};
     }
+    // Read-only two-stage work passport. Counters come from committed Lab
+    // snapshots, never from requested targets or speculative work.
+    std::string sequencePassport()const{
+        if(!sequence_)return "No authored virtual sequence.";
+        const auto progress=sequenceProgress();
+        const auto& prep=sequence_->preparation;
+        const auto& coat=sequence_->coating;
+        const auto* checkpoint=afterEtch();
+        const auto reason=[&](const SequenceStage& stage){
+            if(progress.state!=SequenceState::Blocked)return std::string{};
+            std::string why;
+            auto add=[&](const char* label){if(!why.empty())why+="; ";why+=label;};
+            if(progress.turns>=stage.turnLimit)add("turn allowance used");
+            if(!stage.source)add("virtual source off");
+            if(!(progress.stage?lab_.filmRemaining():lab_.etchRemaining()))add("virtual stock exhausted");
+            if(field_&&!field_->retained)add("toy field dark");
+            return why;
+        };
+        auto state=[&](){
+            switch(progress.state){
+            case SequenceState::Ready:return "Ready";
+            case SequenceState::Paused:return "Paused";
+            case SequenceState::Blocked:return "Blocked";
+            case SequenceState::Complete:return "Complete";
+            default:return "None";
+            }
+        };
+        std::ostringstream out;
+        out<<"Virtual sequence snapshot (fictional cells, no physical settings)\n";
+        auto row=[&](const char* label,const SequenceStage& stage,const char* status,
+                     std::uint64_t accepted,std::uint64_t turns){
+            out<<label<<": "<<shortName(stage.mode)<<" | "<<status
+                <<"\n  Committed cells "<<accepted<<" / "<<stage.goal
+                <<" | turns "<<turns<<" / "<<stage.turnLimit<<" | toy source "<<stage.source<<"\n";
+        };
+        row("Preparation",prep,checkpoint?"Complete (retained)":state(),
+            checkpoint?checkpoint->ledger().acceptedEtch:lab_.ledger().acceptedEtch,
+            checkpoint?checkpoint->tick():lab_.tick());
+        row("Coating",coat,checkpoint?state():"Waiting for checkpoint",
+            checkpoint?lab_.ledger().acceptedFilm:0,
+            checkpoint?lab_.tick()-checkpoint->tick():0);
+        out<<"Retained preparation picture: ";
+        if(checkpoint)out<<"tick "<<checkpoint->tick();else out<<"not captured";
+        if(!checkpoint&&progress.accepted>=prep.goal)out<<" (boundary pending)";
+        if(progress.state==SequenceState::Blocked)out<<"\nBlocked: "<<reason(progress.stage?coat:prep);
+        return out.str();
+    }
     bool authorSequence(const SequencePlan& p){
         if(sequence_||lab_.tick()||afterEtch_||surface_||!validSequence(p)||
             (field_&&!fieldMode(p.preparation.mode)))return false;

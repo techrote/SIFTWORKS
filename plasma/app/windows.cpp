@@ -937,7 +937,7 @@ void sequenceAction(HWND wnd,App& a,int x,int y){
     a.running=false;a.session.pauseSequence();
     HMENU menu=CreatePopupMenu();
     if(!menu){a.message="Cannot open sequence menu.";return;}
-    AppendMenuA(menu,MF_STRING,1,"Inspect sequence");
+    AppendMenuA(menu,MF_STRING,1,"Inspect both stages (paused snapshot)");
     if(a.session.sequence())AppendMenuA(menu,MF_STRING,2,"Clear sequence (keep specimen/history)");
     else AppendMenuA(menu,MF_STRING,3,"Edit and author two-stage sequence...");
     POINT pt{x,y};ClientToScreen(wnd,&pt);
@@ -958,13 +958,7 @@ void sequenceAction(HWND wnd,App& a,int x,int y){
         if(!a.session.authorSequence(draft.plan)){a.message="Fresh compatible specimen required; existing state retained.";return;}
         a.editMask=false;a.editRegions=false;
     }
-    std::string info=a.session.sequenceText();
-    if(auto* p=a.session.sequence()){
-        auto line=[](const SequenceStage& st){return std::string(shortName(st.mode))+
-            " | source "+std::to_string(st.source)+" | goal "+std::to_string(st.goal)+
-            " | turns "+std::to_string(st.turnLimit);};
-        info+="\nPreparation: "+line(p->preparation)+"\nCoating: "+line(p->coating);
-    }
+    const auto info=a.session.sequencePassport();
     MessageBoxA(wnd,info.c_str(),"Virtual sequence",MB_OK|MB_ICONINFORMATION);
     a.message=a.session.sequenceText();
 }
