@@ -3,6 +3,7 @@
 #include "app/virtual_authoring.hpp"
 #include "examples/fresh_picture_canvas.hpp"
 #include "examples/fresh_palette_remap.hpp"
+#include "examples/fresh_picture_exchange.hpp"
 #include <string>
 #include <sstream>
 
@@ -126,6 +127,18 @@ public:
         auto text=examples::encodePictureClipboard(accepted->picture,submitted.rect);
         return text&&addClipboard({std::move(*text),submitted.rect.x,submitted.rect.y,
             examples::MotifPaste::ReplaceAll,false});
+    }
+    // Reviewed disjoint image exchange, recorded once as a bounded palette
+    // stamp. The existing canvas dimensions/title and fresh-reference guard stay.
+    bool stagePictureExchange(const Section& reviewedSource,
+                              const examples::PictureExchangePreview& reviewed,
+                              const examples::PictureExchange& submitted){
+        auto current=preview();
+        if(!current)return false;
+        auto accepted=examples::acceptFreshPictureExchange(reviewedSource,current->picture,reviewed,submitted);
+        if(!accepted||!accepted->changed)return false;
+        auto text=examples::encodePictureClipboard(accepted->picture);
+        return text&&addClipboard({std::move(*text),0,0,examples::MotifPaste::ReplaceAll,false});
     }
     bool canUndo()const{return !operations_.empty();}
     bool canRedo()const{return !redo_.empty();}

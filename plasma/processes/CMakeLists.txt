@@ -221,3 +221,9 @@ add_executable(siftworks-plasma-fresh-palette-check tests/fresh_palette_remap_wi
 target_link_libraries(siftworks-plasma-fresh-palette-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-fresh-palette COMMAND siftworks-plasma-fresh-palette-check)
 set_tests_properties(siftworks-plasma-fresh-palette PROPERTIES PASS_REGULAR_EXPRESSION "Virtual palette remap PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Exchange two disjoint equal-size patches in a fictional palette picture.
+add_executable(siftworks-plasma-fresh-picture-exchange-check tests/fresh_picture_exchange_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-picture-exchange-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-picture-exchange COMMAND siftworks-plasma-fresh-picture-exchange-check)
+set_tests_properties(siftworks-plasma-fresh-picture-exchange PROPERTIES PASS_REGULAR_EXPRESSION "Fictional picture exchange PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
