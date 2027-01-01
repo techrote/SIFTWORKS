@@ -191,3 +191,9 @@ add_executable(siftworks-plasma-workflow-void-access-check tests/workflow_void_a
 target_link_libraries(siftworks-plasma-workflow-void-access-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-workflow-void-access COMMAND siftworks-plasma-workflow-void-access-check)
 set_tests_properties(siftworks-plasma-workflow-void-access PROPERTIES PASS_REGULAR_EXPRESSION "Virtual workflow void access PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Exact coordinate links between two explicit fictional Film-colour snapshots.
+add_executable(siftworks-plasma-film-overlap-check tests/film_patch_overlap_witness.cpp)
+target_link_libraries(siftworks-plasma-film-overlap-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-film-overlap COMMAND siftworks-plasma-film-overlap-check)
+set_tests_properties(siftworks-plasma-film-overlap PROPERTIES PASS_REGULAR_EXPRESSION "Virtual film patch overlap PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
