@@ -16,6 +16,7 @@
 #include "app/film_patch_inspection.hpp"
 #include "app/picture_edge_inspection.hpp"
 #include "app/picture_change_inspection.hpp"
+#include "app/picture_motif_view.hpp"
 #include "app/paired_picture_inspection.hpp"
 #include "app/experiment_card.hpp"
 #include "app/coating_observation.hpp"
@@ -40,7 +41,7 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures, FreshPicture, PictureEdges, PictureChanges, PictureColumn };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures, FreshPicture, PictureEdges, PictureChanges, PictureColumn, PictureMotif };
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool layoutAction(Action a){return a>=Action::LayoutWhole&&a<=Action::LayoutBands;}
@@ -178,6 +179,7 @@ Layout layout(const App& a,int w,int h){
     x=20;y=196;add(72,Action::FieldOff,"Field off");add(60,Action::FieldDome,"Dome");add(60,Action::FieldPlate,"Plate");add(60,Action::FieldCloud,"Cloud");add(55,Action::FieldSpot,"Spot");add(118,Action::Checkpoint,"Freeze after etch");add(98,Action::Regions,"Edit regions");add(102,Action::Compare,a.compareEtched?"Show original":"Show etched");
     add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");add(112,Action::FilmPatches,a.filmPatches.enabled()?"Patches on":"Film patches");add(112,Action::FreshPicture,"Fresh picture");
     x=20;y=228;add(124,Action::LayoutWhole,"Use whole");add(126,Action::LayoutThirds,"Use thirds");add(142,Action::LayoutBands,"Use visible bands");add(138,Action::ExperimentCard,"Experiment card");add(166,Action::CoatingObservation,"Coating observation");add(142,Action::ActivityChronicle,"Activity chronicle");add(130,Action::CompareSaves,"Compare saves");add(106,Action::PairedPictures,a.pairedPictures.enabled()?"Pair on":"Pair motifs");
+    l.btn.push_back({box(w-244,258,108,20),Action::PictureMotif,"Motif [J]"});
     l.btn.push_back({box(w-128,258,108,20),Action::PictureColumn,"Column [T]"});
     const int col=(w-60)/3;
     for(int i=0;i<3;i++)l.bars[i]=box(22+i*(col+10),301,col-4,15);
@@ -435,7 +437,7 @@ void render(HDC dc,const App& a,int w,int h){
         bool disabled=(layoutAction(b.action)&&!choice)||(b.action>=Action::FieldOff&&b.action<=Action::FieldSpot&&(lab.tick()!=0||(b.action!=Action::FieldOff&&!fieldMode(mode))))||(b.action==Action::EditMask&&!a.session.canEditMask())||(b.action==Action::Endpoint&&!polishMode(mode))||(b.action==Action::DamageOverlay&&lab.reference().damage.empty())||((b.action==Action::Detail||b.action==Action::ExportReport)&&!a.session.afterEtch());
         bordered(dc,b.box,on?active:panel);RECT r=b.box;r.left+=8;lineText(dc,r,b.label,disabled?muted:ink);
     }
-    lineText(dc,box(20,258,w-160,20),"Regions: "+regionLayoutStatus(a.session,availableLayouts)+
+    lineText(dc,box(20,258,w-276,20),"Regions: "+regionLayoutStatus(a.session,availableLayouts)+
         (findLayout(availableLayouts,WorkflowLayout::TwoVisibleBands)?" | masked two-band layout available":" | visible bands unavailable"),muted);
     const unsigned val[]={c.source,deepMode(mode)?0u:polishMode(mode)?(mode==Mode::PolishSelective?a.session.knobs().bias:0u):c.bias,(polishMode(mode)||deepMode(mode))?0u:c.spread};
     const std::string names[]={named(mode)?std::string(processes::tool(processMode(mode)).driveLabel):"Source (packets)",
@@ -1069,6 +1071,47 @@ void pictureColumnAction(HWND wnd,App& a){
         a.message="Column inspected; committed geometry and measurement windows unchanged.";
     }catch(const std::exception& e){a.message=e.what();}
 }
+struct MotifDialog {
+    const Session& session;
+    HWND input{},report{};
+};
+void refreshMotif(MotifDialog& d){
+    std::istringstream in(authorText(d.input));
+    const auto result=pictureMotifText(d.session,in);
+    const std::string message=result?*result:std::string("Motif refused. ")+motifUsage;
+    std::string crlf;for(char c:message){if(c=='\n')crlf+='\r';crlf+=c;}
+    SetWindowTextA(d.report,crlf.c_str());
+    SendMessageW(d.report,EM_SETSEL,0,0);SendMessageW(d.report,EM_SCROLLCARET,0,0);
+}
+INT_PTR CALLBACK motifProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
+    auto* d=reinterpret_cast<MotifDialog*>(GetWindowLongPtrW(wnd,DWLP_USER));
+    if(msg==WM_INITDIALOG){
+        d=reinterpret_cast<MotifDialog*>(lp);SetWindowLongPtrW(wnd,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
+        SetWindowTextA(wnd,"Fictional palette motif search - read only");
+        const auto& ref=d->session.lab().reference();
+        auto label="Original tile L T R B; search L T R B; optional page (0-based).";
+        authorControl(wnd,"STATIC",label,SS_LEFT,10,6,345,12,371);
+        auto initial="0 0 1 1 0 0 "+std::to_string(ref.width)+" "+std::to_string(ref.height)+" 0";
+        d->input=authorControl(wnd,"EDIT",initial.c_str(),ES_AUTOHSCROLL|WS_TABSTOP,10,21,265,17,372);
+        auto search=authorControl(wnd,"BUTTON","Find",BS_DEFPUSHBUTTON|WS_TABSTOP,282,21,73,17,373);
+        d->report=authorControl(wnd,"EDIT","Choose explicit bounds and click Find.",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_HSCROLL|ES_AUTOVSCROLL|ES_AUTOHSCROLL|WS_TABSTOP,10,45,345,182,374);
+        auto close=authorControl(wnd,"BUTTON","Close",BS_PUSHBUTTON|WS_TABSTOP,289,234,66,19,IDOK);
+        if(!d->input||!d->report||!search||!close){EndDialog(wnd,IDCANCEL);return TRUE;}
+        SendMessageW(d->input,EM_SETLIMITTEXT,64,0);
+        SendMessageW(d->report,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(ANSI_FIXED_FONT)),TRUE);
+        return TRUE;
+    }
+    if(msg==WM_COMMAND&&d&&LOWORD(wp)==373){refreshMotif(*d);return TRUE;}
+    if(msg==WM_CLOSE||(msg==WM_COMMAND&&(LOWORD(wp)==IDOK||LOWORD(wp)==IDCANCEL))){EndDialog(wnd,IDOK);return TRUE;}
+    return FALSE;
+}
+void pictureMotifAction(HWND wnd,App& a){
+    a.running=false;
+    try{MotifDialog d{a.session};NativeAuthorTemplate t;t.dialog.cy=263;
+        DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,motifProc,reinterpret_cast<LPARAM>(&d));
+        a.message="Motif inspected; committed picture and measurement windows unchanged.";
+    }catch(const std::exception& e){a.message=e.what();}
+}
 void coatingObservationAction(HWND wnd,App& a){
     a.running=false;
     try{const auto info=coatingObservationText(a.session);
@@ -1192,6 +1235,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
         else if(w=='E')pictureEdgesAction(wnd,*a);
         else if(w=='C')a->apply(Action::PictureChanges);
         else if(w=='T')pictureColumnAction(wnd,*a);
+        else if(w=='J')pictureMotifAction(wnd,*a);
         else if(w==VK_ESCAPE){a->running=false;if(a->session.sequence())a->session.pauseSequence();a->message="Paused.";}else return DefWindowProcW(wnd,msg,w,p);
         InvalidateRect(wnd,nullptr,FALSE);return 0;
     case WM_MOUSEWHEEL:{
@@ -1208,7 +1252,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
             a->chamberScroll=l.viewport.move(contains(l.chamberUp,x,y)?-80:80);
             InvalidateRect(wnd,nullptr,FALSE);return 0;
         }
-        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::FreshPicture)pictureAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::PictureEdges)pictureEdgesAction(wnd,*a);else if(b.action==Action::PictureColumn)pictureColumnAction(wnd,*a);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::PairedPictures)pairedPicturesAction(wnd,*a);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
+        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::FreshPicture)pictureAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::PictureEdges)pictureEdgesAction(wnd,*a);else if(b.action==Action::PictureColumn)pictureColumnAction(wnd,*a);else if(b.action==Action::PictureMotif)pictureMotifAction(wnd,*a);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::PairedPictures)pairedPicturesAction(wnd,*a);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
             const auto layouts=processes::referenceLayouts(a->session.lab().reference());
             const auto* chosen=findLayout(layouts,layoutKind(b.action));
             if(!chosen)a->message="Layout unavailable for this reference; windows retained.";
@@ -1454,6 +1498,35 @@ int pictureComponentsUiWitness(){
     }catch(const std::exception& e){std::ofstream out("plasma-picture-components-ui-witness.txt");out<<"FAIL "<<assertions<<" "<<e.what()<<"\n";return 1;}
 }
 
+int pictureMotifWitness(){
+    App a;unsigned checks=0;
+    auto check=[&](bool ok,const char* why){++checks;if(!ok)throw std::runtime_error(why);};
+    auto save=[&](){std::ostringstream o;a.session.save(o);return o.str();};
+    try{
+        a.session.sample(Sample::Coating);check(a.session.select(Mode::ALD),"mode");
+        a.session.step();check(a.session.pendingSurface()!=nullptr,"actual pending");
+        auto before=save();MotifDialog d{a.session};NativeAuthorTemplate t;t.dialog.cy=263;
+        HWND w=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,nullptr,motifProc,reinterpret_cast<LPARAM>(&d));
+        check(w!=nullptr,"native dialog");struct Guard{HWND w;~Guard(){DestroyWindow(w);}} guard{w};
+        check(!IsWindowVisible(w)&&d.report&&d.input&&(GetWindowLongPtrW(d.report,GWL_STYLE)&ES_READONLY),"hidden readonly");
+        auto displayed=[&](){std::string s(GetWindowTextLengthA(d.report)+1,'\0');s.resize(GetWindowTextA(d.report,s.data(),int(s.size())));s.erase(std::remove(s.begin(),s.end(),'\r'),s.end());return s;};
+        auto query=[&](const char* v){SetWindowTextA(d.input,v);SendMessageW(w,WM_COMMAND,373,0);return displayed();};
+        check(displayed()=="Choose explicit bounds and click Find.","no implicit search on open");
+        RECT client{};GetClientRect(w,&client);
+        for(int id:{371,372,373,374,IDOK}){auto c=GetDlgItem(w,id);RECT r{};check(c&&GetWindowRect(c,&r),"control exists");POINT p{r.left,r.top},q{r.right,r.bottom};ScreenToClient(w,&p);ScreenToClient(w,&q);check(p.x>=0&&p.y>=0&&q.x<=client.right&&q.y<=client.bottom,"control fits");}
+        auto q="0 0 1 1 0 0 72 48 0";std::istringstream in(q);auto expected=pictureMotifText(a.session,in);
+        auto pending=query(q);check(expected&&pending==*expected&&pending.find("pending excluded: yes")!=std::string::npos&&save()==before,"pending exact read-only");
+        auto page=query("0 0 1 1 0 0 72 48 1");check(page.find("page 1 of ")!=std::string::npos&&page!=pending,"ordinary next page");
+        for(auto bad:{"-1 0 1 1 0 0 72 48","0 0 2 2 0 0 1 1","0 0 1 1 0 0 72 48 9999","0 0 1 1 0 0 72 48 x",""}){auto refused=query(bad);check(refused.find("Motif refused.")==0&&refused.find("Motif census:")==std::string::npos,"invalid clears previous report");}
+        check(save()==before,"all queries unchanged");
+        for(int i=0;i<3;++i)a.session.step();check(!a.session.pendingSurface(),"actual commit");before=save();
+        auto committed=query(q);check(committed.find("pending excluded: no")!=std::string::npos&&committed!=pending&&save()==before,"native committed report unchanged session");
+        const auto l=layout(a,1144,775);auto btn=std::find_if(l.btn.begin(),l.btn.end(),[](const Button& b){return b.action==Action::PictureMotif;});
+        check(btn!=l.btn.end()&&btn->box.right<=1144,"launcher fits");
+        for(const auto& b:l.btn)if(b.action!=Action::PictureMotif){RECT cross{};check(!IntersectRect(&cross,&b.box,&btn->box),"launcher no overlap");}
+        std::ofstream out("plasma-motif-ui-witness.txt");out<<"PASS "<<checks<<" native hidden motif dialog checks; pending and actual commit, page and refusal.\n";return out?0:1;
+    }catch(const std::exception& e){std::ofstream out("plasma-motif-ui-witness.txt");out<<"FAIL "<<checks<<" "<<e.what()<<"\n";return 1;}
+}
 int pictureColumnWitness(){
     App a;unsigned checks=0;
     auto check=[&](bool ok,const char* why){++checks;if(!ok)throw std::runtime_error(why);};
@@ -1795,6 +1868,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){
     if(std::wstring(command).find(L"--picture-components-ui-witness")!=std::wstring::npos)return pictureComponentsUiWitness();
     if(std::wstring(command).find(L"--picture-changes-witness")!=std::wstring::npos)return pictureChangesWitness();
     if(std::wstring(command).find(L"--picture-column-witness")!=std::wstring::npos)return pictureColumnWitness();
+    if(std::wstring(command).find(L"--picture-motif-witness")!=std::wstring::npos)return pictureMotifWitness();
     if(std::wstring(command).find(L"--picture-edges-witness")!=std::wstring::npos)return pictureEdgesWitness();
     if(std::wstring(command).find(L"--picture-clipboard-witness")!=std::wstring::npos)return pictureClipboardWitness();
     if(std::wstring(command).find(L"--picture-bucket-witness")!=std::wstring::npos)return pictureBucketWitness();

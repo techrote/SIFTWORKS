@@ -187,4 +187,7 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME siftworks-plasma-picture-changes-console
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/host/picture_changes_console_witness.py"
             "$<TARGET_FILE:${picture_changes_console_target}>")
+    add_test(NAME siftworks-plasma-picture-motif-console
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/host/picture_motif_console_witness.py"
+            "$<TARGET_FILE:${picture_changes_console_target}>")
 endif()
