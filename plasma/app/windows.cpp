@@ -760,6 +760,53 @@ void pairedPicturesAction(HWND wnd,App& a){
     a.editMask=false;a.editRegions=false;
     a.message="Paired picture colours are visual equality classes, not material colours. Hover either live interval.";
 }
+// Shared visual treatment for the fictional picture guide and drawing editor.
+struct PictureTheme {
+    HBRUSH background=CreateSolidBrush(bg),edit=CreateSolidBrush(panel);
+    HFONT heading=CreateFontA(-16,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,"Segoe UI");
+    ~PictureTheme(){DeleteObject(background);DeleteObject(edit);DeleteObject(heading);}
+};
+PictureTheme& pictureTheme(){static PictureTheme value;return value;}
+INT_PTR pictureThemeMessage(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
+    auto& theme=pictureTheme();
+    if(msg==WM_CTLCOLORDLG)return reinterpret_cast<INT_PTR>(theme.background);
+    if(msg==WM_CTLCOLORSTATIC||msg==WM_CTLCOLORBTN||msg==WM_CTLCOLOREDIT||msg==WM_CTLCOLORLISTBOX){
+        auto dc=reinterpret_cast<HDC>(wp);auto ctl=reinterpret_cast<HWND>(lp);const int id=GetDlgCtrlID(ctl);
+        const bool field=msg==WM_CTLCOLOREDIT||msg==WM_CTLCOLORLISTBOX;
+        const bool heading=id==410||id==412||id==414||id==500||id==501||id==502;
+        SetTextColor(dc,heading?accent:ink);SetBkColor(dc,field?panel:bg);
+        SetBkMode(dc,field?OPAQUE:TRANSPARENT);
+        return reinterpret_cast<INT_PTR>(field?theme.edit:theme.background);
+    }
+    if(msg==WM_DRAWITEM){
+        auto* item=reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+        if(!item||item->CtlType!=ODT_BUTTON)return FALSE;
+        const bool primary=item->CtlID==330||item->CtlID==IDOK||item->CtlID==417;
+        const bool disabled=(item->itemState&ODS_DISABLED)!=0;
+        const bool pressed=(item->itemState&ODS_SELECTED)!=0;
+        const bool focus=(item->itemState&ODS_FOCUS)!=0;
+        RECT r=item->rcItem;
+        fill(item->hDC,r,focus?accent:edge);InflateRect(&r,-1,-1);
+        fill(item->hDC,r,disabled?bg:pressed?RGB(24,84,89):primary?active:panel);
+        auto font=reinterpret_cast<HFONT>(SendMessageW(item->hwndItem,WM_GETFONT,0,0));
+        auto old=font?SelectObject(item->hDC,font):nullptr;
+        char label[128]{};GetWindowTextA(item->hwndItem,label,int(sizeof label));
+        SetTextColor(item->hDC,disabled?muted:ink);SetBkMode(item->hDC,TRANSPARENT);
+        InflateRect(&r,-4,-1);DrawTextA(item->hDC,label,-1,&r,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_NOPREFIX);
+        if(focus){InflateRect(&r,1,0);DrawFocusRect(item->hDC,&r);}
+        if(old)SelectObject(item->hDC,old);return TRUE;
+    }
+    return FALSE;
+}
+HWND pictureThemeControl(HWND wnd,const char* cls,const char* text,DWORD style,int x,int y,int w,int h,int id=0){
+    if(std::string_view(cls)=="BUTTON"&&(style&BS_TYPEMASK)==BS_PUSHBUTTON)
+        style=(style&~BS_TYPEMASK)|BS_OWNERDRAW;
+    auto ctl=authorControl(wnd,cls,text,style,x,y,w,h,id);
+    if(id==410||id==412||id==414||id==500||id==501||id==502)
+        SendMessageW(ctl,WM_SETFONT,reinterpret_cast<WPARAM>(pictureTheme().heading),TRUE);
+    return ctl;
+}
+struct PictureControlPlacement {HWND control;RECT units;bool right=false,bottom=false,growWidth=false;};
 struct PictureDialog {
     FreshPictureDraft draft;
     std::array<HWND,8> fields{};
@@ -767,7 +814,54 @@ struct PictureDialog {
     HWND undo=nullptr,redo=nullptr;
     HWND seedX=nullptr,seedY=nullptr,boundary=nullptr,clipboard=nullptr,pasteRule=nullptr;
     std::optional<examples::FreshPicturePreview> preview;
+    std::vector<PictureControlPlacement> positions;
 };
+constexpr int pictureDialogWidth=520,pictureDialogHeight=330;
+RECT pictureDialogMinimum(HWND wnd){
+    RECT r{0,0,pictureDialogWidth,pictureDialogHeight};MapDialogRect(wnd,&r);return r;
+}
+RECT pictureDialogOuterMinimum(HWND wnd){
+    auto r=pictureDialogMinimum(wnd);
+    AdjustWindowRectEx(&r,static_cast<DWORD>(GetWindowLongPtrW(wnd,GWL_STYLE)),FALSE,
+        static_cast<DWORD>(GetWindowLongPtrW(wnd,GWL_EXSTYLE)));return r;
+}
+void growPictureDialog(HWND wnd){
+    // Keep old host fixtures valid while ordinary modal windows open larger.
+    SetWindowLongPtrW(wnd,GWL_STYLE,GetWindowLongPtrW(wnd,GWL_STYLE)|WS_THICKFRAME);
+    RECT r{};GetWindowRect(wnd,&r);const auto m=pictureDialogOuterMinimum(wnd);
+    const int w=std::max(width(r),width(m)),h=std::max(height(r),height(m));
+    int x=r.left+(width(r)-w)/2,y=r.top+(height(r)-h)/2;
+    MONITORINFO mi{sizeof(mi)};
+    if(GetMonitorInfoW(MonitorFromWindow(wnd,MONITOR_DEFAULTTONEAREST),&mi)){
+        x=std::clamp(x,int(mi.rcWork.left),std::max(int(mi.rcWork.left),int(mi.rcWork.right)-w));
+        y=std::clamp(y,int(mi.rcWork.top),std::max(int(mi.rcWork.top),int(mi.rcWork.bottom)-h));
+    }
+    SetWindowPos(wnd,nullptr,x,y,w,h,SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
+}
+POINT pictureDialogExtra(HWND wnd){
+    RECT client{};GetClientRect(wnd,&client);const auto m=pictureDialogMinimum(wnd);
+    return {std::max(0,width(client)-width(m)),std::max(0,height(client)-height(m))};
+}
+RECT picturePreviewRect(HWND wnd){
+    RECT r{10,34,306,204};MapDialogRect(wnd,&r);const auto extra=pictureDialogExtra(wnd);
+    r.right+=extra.x;r.bottom+=extra.y;return r;
+}
+void placePictureControls(HWND wnd,PictureDialog& d){
+    const auto extra=pictureDialogExtra(wnd);
+    for(const auto& c:d.positions){
+        RECT r=c.units;MapDialogRect(wnd,&r);
+        if(c.right)OffsetRect(&r,extra.x,0);
+        if(c.bottom)OffsetRect(&r,0,extra.y);
+        if(c.growWidth)r.right+=extra.x;
+        MoveWindow(c.control,r.left,r.top,width(r),height(r),TRUE);
+    }
+    InvalidateRect(wnd,nullptr,FALSE);
+}
+HWND drawingControl(HWND wnd,PictureDialog& d,const char* cls,const char* text,DWORD style,
+        int x,int y,int w,int h,int id=0,bool right=false,bool bottom=false,bool growWidth=false){
+    auto ctl=pictureThemeControl(wnd,cls,text,style,x,y,w,h,id);
+    d.positions.push_back({ctl,{x,y,x+w,y+h},right,bottom,growWidth});return ctl;
+}
 void updatePictureDraft(HWND wnd,PictureDialog& d){
     d.preview=d.draft.preview();
     const auto text=d.preview?std::to_string(d.preview->strokes.size())+(d.draft.hasNonStencil()?" edits / ":" strokes / ")+
@@ -947,52 +1041,67 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
     if(msg==WM_INITDIALOG){
         d=reinterpret_cast<PictureDialog*>(lp);SetWindowLongPtrW(wnd,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
         SetWindowTextA(wnd,"Fresh fictional colour picture");
-        authorControl(wnd,"STATIC","Tick-zero drawing only. Palette IDs are existing picture colours.",SS_LEFT,10,5,345,12);
+        growPictureDialog(wnd);
+        auto left=[&](const char* cls,const char* text,DWORD style,int x,int y,int w,int h,int id=0,bool bottom=false,bool grow=false){
+            return drawingControl(wnd,*d,cls,text,style,x,y,w,h,id,false,bottom,grow);
+        };
+        auto right=[&](const char* cls,const char* text,DWORD style,int x,int y,int w,int h,int id=0,bool bottom=false){
+            return drawingControl(wnd,*d,cls,text,style,x+316,y,w,h,id,true,bottom,false);
+        };
+        left("STATIC","YOUR PICTURE",SS_LEFT,10,6,296,14,500,false,true);
+        left("STATIC","Draft preview. Changes are not kept until you accept.",SS_LEFT,10,20,296,12,0,false,true);
+        right("STATIC","DRAW A SHAPE",SS_LEFT,0,6,194,14,501);
         const char* labels[]={"Shape","X","Y","W","H","Colour","Match","Reflection"};
-        const int xs[]={10,65,99,133,167,201,240,292};
-        const int ws[]={50,30,30,30,30,35,48,63};
+        const int xs[]={0,0,49,98,147,98,0,98};
+        const int ys[]={23,61,61,61,61,23,99,99};
+        const int ws[]={94,45,45,45,47,96,94,96};
         const char* defaults[]={"rect","0","0","1","1","3","any","single"};
         for(int i=0;i<8;i++){
-            authorControl(wnd,"STATIC",labels[i],SS_LEFT,xs[i],20,ws[i],12);
-            d->fields[i]=authorControl(wnd,"EDIT",defaults[i],ES_AUTOHSCROLL|WS_TABSTOP,xs[i],34,ws[i],17,300+i);
+            right("STATIC",labels[i],SS_LEFT,xs[i],ys[i],ws[i],12);
+            d->fields[i]=right("EDIT",defaults[i],ES_AUTOHSCROLL|WS_TABSTOP,xs[i],ys[i]+13,ws[i],17,300+i);
         }
-        d->status=authorControl(wnd,"STATIC","",SS_LEFT,10,117,345,12);
-        authorControl(wnd,"STATIC","rect / ellipse / diamond; 0..7; any or ID; single / mirror",SS_LEFT,10,130,345,12);
-        authorControl(wnd,"BUTTON","Add stroke",BS_PUSHBUTTON|WS_TABSTOP,10,145,72,19,330);
-        d->undo=authorControl(wnd,"BUTTON","Undo",BS_PUSHBUTTON|WS_TABSTOP,87,145,57,19,331);
-        d->redo=authorControl(wnd,"BUTTON","Redo",BS_PUSHBUTTON|WS_TABSTOP,149,145,57,19,332);
-        authorControl(wnd,"BUTTON","Accept fresh",BS_PUSHBUTTON|WS_TABSTOP,211,145,83,19,IDOK);
-        authorControl(wnd,"BUTTON","Cancel",BS_PUSHBUTTON|WS_TABSTOP,299,145,56,19,IDCANCEL);
-        authorControl(wnd,"STATIC","Bucket uses X/Y/W/H + Colour above; seed is absolute.",SS_LEFT,10,172,345,12);
-        authorControl(wnd,"STATIC","Seed X",SS_LEFT,10,187,40,12);
-        authorControl(wnd,"STATIC","Seed Y",SS_LEFT,95,187,40,12);
-        d->seedX=authorControl(wnd,"EDIT","0",ES_AUTOHSCROLL|WS_TABSTOP,50,185,40,17,308);
-        d->seedY=authorControl(wnd,"EDIT","0",ES_AUTOHSCROLL|WS_TABSTOP,135,185,40,17,309);
-        d->boundary=authorControl(wnd,"BUTTON","Allow boundary",BS_AUTOCHECKBOX|WS_TABSTOP,180,185,87,17,310);
-        authorControl(wnd,"BUTTON","Add bucket",BS_PUSHBUTTON|WS_TABSTOP,275,185,80,19,333);
-        authorControl(wnd,"STATIC","Palette text only. Copy all or X/Y/W/H crop; paste using X/Y.",SS_LEFT,10,211,345,12);
-        RECT clipBox{10,225,355,271};MapDialogRect(wnd,&clipBox);
+        right("STATIC","rect / ellipse / diamond. Colour 0-7. Match: any or ID. Reflection: single or mirror.",SS_LEFT,0,131,194,21);
+        right("BUTTON","Add stroke",BS_PUSHBUTTON|WS_TABSTOP,0,153,194,20,330);
+        d->undo=right("BUTTON","Undo",BS_PUSHBUTTON|WS_TABSTOP,0,177,94,19,331);
+        d->redo=right("BUTTON","Redo",BS_PUSHBUTTON|WS_TABSTOP,98,177,96,19,332);
+        right("STATIC","FILL A REGION (OPTIONAL)",SS_LEFT,0,202,194,14,502);
+        right("STATIC","Uses X/Y/W/H and Colour. Seed is the starting square.",SS_LEFT,0,218,194,20);
+        right("STATIC","Seed X",SS_LEFT,0,239,45,12);
+        right("STATIC","Seed Y",SS_LEFT,49,239,45,12);
+        d->seedX=right("EDIT","0",ES_AUTOHSCROLL|WS_TABSTOP,0,252,45,17,308);
+        d->seedY=right("EDIT","0",ES_AUTOHSCROLL|WS_TABSTOP,49,252,45,17,309);
+        d->boundary=right("BUTTON","Allow boundary",BS_AUTOCHECKBOX|WS_TABSTOP,98,252,96,17,310);
+        right("BUTTON","Add bucket",BS_PUSHBUTTON|WS_TABSTOP,0,272,194,17,333);
+        right("BUTTON","Wrap selection...",BS_PUSHBUTTON|WS_TABSTOP,0,291,94,17,339);
+        right("BUTTON","Canvas frame...",BS_PUSHBUTTON|WS_TABSTOP,98,291,96,17,338);
+        right("BUTTON","Accept fresh",BS_PUSHBUTTON|WS_TABSTOP,0,310,122,17,IDOK,true);
+        right("BUTTON","Cancel",BS_PUSHBUTTON|WS_TABSTOP,126,310,68,17,IDCANCEL,true);
+        d->status=left("STATIC","",SS_LEFT,10,226,296,13,0,true,true);
+        left("STATIC","Palette text (optional): copy a selection or stamp using X/Y.",SS_LEFT,10,242,296,12,0,true,true);
+        RECT clipBox{10,256,306,291};MapDialogRect(wnd,&clipBox);
         d->clipboard=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_MULTILINE|ES_AUTOVSCROLL|ES_AUTOHSCROLL|WS_HSCROLL|WS_VSCROLL|WS_TABSTOP,
             clipBox.left,clipBox.top,width(clipBox),height(clipBox),wnd,reinterpret_cast<HMENU>(311),GetModuleHandleW(nullptr),nullptr);
+        d->positions.push_back({d->clipboard,{10,256,306,291},false,true,true});
         SendMessageW(d->clipboard,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);
         SendMessageW(d->clipboard,EM_SETLIMITTEXT,examples::pictureClipboardMaxBytes,0);
-        authorControl(wnd,"BUTTON","Copy all",BS_PUSHBUTTON|WS_TABSTOP,10,275,62,19,334);
-        authorControl(wnd,"BUTTON","Copy crop",BS_PUSHBUTTON|WS_TABSTOP,76,275,68,19,335);
-        d->pasteRule=authorControl(wnd,"COMBOBOX","",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,148,275,79,75,312);
+        left("BUTTON","Copy all",BS_PUSHBUTTON|WS_TABSTOP,10,295,53,19,334,true);
+        left("BUTTON","Copy crop",BS_PUSHBUTTON|WS_TABSTOP,67,295,57,19,335,true);
+        d->pasteRule=left("COMBOBOX","",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,128,295,70,75,312,true);
         for(const char* v:{"Replace","Skip empty","Into empty"})SendMessageA(d->pasteRule,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(v));
         SendMessageW(d->pasteRule,CB_SETCURSEL,0,0);
-        authorControl(wnd,"BUTTON","Stamp text",BS_PUSHBUTTON|WS_TABSTOP,231,275,62,19,336);
-        authorControl(wnd,"BUTTON","New ref",BS_PUSHBUTTON|WS_TABSTOP,297,275,58,19,337);
-        authorControl(wnd,"STATIC","Accept fresh commits.",SS_LEFT,10,298,151,12);
-        authorControl(wnd,"BUTTON","Wrap selection...",BS_PUSHBUTTON|WS_TABSTOP,164,295,100,17,339);
-        authorControl(wnd,"BUTTON","Canvas frame...",BS_PUSHBUTTON|WS_TABSTOP,269,295,86,17,338);
+        left("BUTTON","Stamp text",BS_PUSHBUTTON|WS_TABSTOP,202,295,56,19,336,true);
+        left("BUTTON","New ref",BS_PUSHBUTTON|WS_TABSTOP,262,295,44,19,337,true);
+        placePictureControls(wnd,*d);
         updatePictureDraft(wnd,*d);return TRUE;
     }
     if(!d)return FALSE;
+    if(msg==WM_GETMINMAXINFO){auto* mm=reinterpret_cast<MINMAXINFO*>(lp);auto r=pictureDialogOuterMinimum(wnd);
+        mm->ptMinTrackSize={width(r),height(r)};return TRUE;}
+    if(msg==WM_SIZE){placePictureControls(wnd,*d);return TRUE;}
+    if(auto themed=pictureThemeMessage(wnd,msg,wp,lp))return themed;
     if(msg==WM_PAINT){
         PAINTSTRUCT ps{};auto dc=BeginPaint(wnd,&ps);
-        RECT r{10,55,355,100};MapDialogRect(wnd,&r);
-        fill(dc,r,RGB(30,35,44));
+        RECT r=picturePreviewRect(wnd);bordered(dc,r,RGB(24,31,42));InflateRect(&r,-2,-2);
         if(d->preview){
             const auto& p=d->preview->picture;
             const double scale=std::min(double(width(r))/p.width,double(height(r))/p.height);
@@ -1000,10 +1109,11 @@ INT_PTR CALLBACK pictureProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
             pixels(dc,box(r.left+(width(r)-iw)/2,r.top+(height(r)-ih)/2,iw,ih),p,false);
         }
         for(unsigned i=0;i<material_count;++i){
-            RECT swatch{10+int(i)*42,102,27+int(i)*42,114};MapDialogRect(wnd,&swatch);
+            const auto extra=pictureDialogExtra(wnd);
+            RECT swatch{10+int(i)*36,209,27+int(i)*36,222};MapDialogRect(wnd,&swatch);OffsetRect(&swatch,0,extra.y);
             fill(dc,swatch,matColor(static_cast<Material>(i)));
-            RECT label{29+int(i)*42,102,51+int(i)*42,114};MapDialogRect(wnd,&label);
-            lineText(dc,label,std::to_string(i),GetSysColor(COLOR_BTNTEXT));
+            RECT label{29+int(i)*36,209,45+int(i)*36,222};MapDialogRect(wnd,&label);OffsetRect(&label,0,extra.y);
+            lineText(dc,label,std::to_string(i),ink);
         }
         EndPaint(wnd,&ps);return TRUE;
     }
@@ -1090,7 +1200,7 @@ void pictureAction(HWND wnd,App& a){
     a.running=false;
     auto draft=FreshPictureDraft::begin(a.session);
     if(!draft){a.message="Fresh undamaged tick-zero picture required; worked trial retained.";return;}
-    PictureDialog edit{std::move(*draft)};NativeAuthorTemplate t;t.dialog.cy=316;
+    PictureDialog edit{std::move(*draft)};NativeAuthorTemplate t;t.dialog.cx=pictureDialogWidth;t.dialog.cy=pictureDialogHeight;
     const auto outcome=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,pictureProc,
                                                reinterpret_cast<LPARAM>(&edit));
     if(outcome!=IDOK){a.message="Picture draft cancelled; specimen unchanged.";return;}
@@ -1113,21 +1223,23 @@ INT_PTR CALLBACK beginnerGuideProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         d=reinterpret_cast<BeginnerGuideDialog*>(lp);
         SetWindowLongPtrW(wnd,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
         SetWindowTextA(wnd,"Start here - your first picture");
-        authorControl(wnd,"STATIC","1. What am I looking at?",SS_LEFT,10,7,345,13,410);
-        authorControl(wnd,"STATIC","The left picture is the starting point (or a saved earlier view). The right picture is the current result. Each tiny square is one colour; 0 means empty.",SS_LEFT,10,24,345,28,411);
-        authorControl(wnd,"STATIC","2. Try a drawing, without changing the original",SS_LEFT,10,58,345,13,412);
-        authorControl(wnd,"STATIC","Open the picture editor. X and Y choose where to start. W and H are the width and height of a shape; try 5 and 3. Choose a colour number, then Add stroke.",SS_LEFT,10,75,345,28,413);
-        authorControl(wnd,"STATIC","3. Keep it only when you like it",SS_LEFT,10,109,345,13,414);
-        authorControl(wnd,"STATIC","The preview changes first. Undo or Redo lets you try again. Accept fresh keeps the drawing; Cancel leaves the original alone. Save keeps a file you can Open later.",SS_LEFT,10,126,345,31,415);
-        authorControl(wnd,"STATIC",d->canDraw?"Ready to try. All other tools are optional; return to the full workspace whenever you like.":
-            "This picture cannot be edited as fresh. Save it or open a fresh picture first. Nothing will be reset here.",SS_LEFT,10,164,345,27,416);
-        d->draw=authorControl(wnd,"BUTTON","Edit picture...",BS_PUSHBUTTON|WS_TABSTOP,10,197,104,21,417);
-        authorControl(wnd,"BUTTON","Open saved...",BS_PUSHBUTTON|WS_TABSTOP,119,197,85,21,418);
-        authorControl(wnd,"BUTTON","Save current...",BS_PUSHBUTTON|WS_TABSTOP,209,197,83,21,419);
-        authorControl(wnd,"BUTTON","Close",BS_PUSHBUTTON|WS_TABSTOP,297,197,58,21,IDCANCEL);
+        pictureThemeControl(wnd,"STATIC","1. What am I looking at?",SS_LEFT,10,7,345,13,410);
+        pictureThemeControl(wnd,"STATIC","The left picture is the starting point (or a saved earlier view). The right picture is the current result. Each tiny square is one colour; 0 means empty.",SS_LEFT,10,24,345,28,411);
+        pictureThemeControl(wnd,"STATIC","2. Try a drawing, without changing the original",SS_LEFT,10,49,345,13,412);
+        pictureThemeControl(wnd,"STATIC","Open the picture editor. X and Y choose where to start. W and H are the width and height of a shape; try 5 and 3. Choose a colour number, then Add stroke.",SS_LEFT,10,64,345,27,413);
+        pictureThemeControl(wnd,"STATIC","3. Keep it only when you like it",SS_LEFT,10,94,345,13,414);
+        pictureThemeControl(wnd,"STATIC","The preview changes first. Undo or Redo lets you try again. Accept fresh keeps the drawing; Cancel leaves the original alone. Save keeps a file you can Open later.",SS_LEFT,10,109,345,28,415);
+        pictureThemeControl(wnd,"STATIC",d->canDraw?"Ready to try. All other tools are optional; return to the full workspace whenever you like.":
+            "This picture cannot be edited as fresh. Save it or open a fresh picture first. Nothing will be reset here.",SS_LEFT,10,141,345,25,416);
+        d->draw=pictureThemeControl(wnd,"BUTTON","Edit picture...",BS_PUSHBUTTON|WS_TABSTOP,10,170,104,21,417);
+        pictureThemeControl(wnd,"BUTTON","Open saved...",BS_PUSHBUTTON|WS_TABSTOP,119,170,85,21,418);
+        pictureThemeControl(wnd,"BUTTON","Save current...",BS_PUSHBUTTON|WS_TABSTOP,209,170,83,21,419);
+        pictureThemeControl(wnd,"BUTTON","Close",BS_PUSHBUTTON|WS_TABSTOP,297,170,58,21,IDCANCEL);
         EnableWindow(d->draw,d->canDraw);return TRUE;
     }
-    if(!d||msg!=WM_COMMAND)return FALSE;
+    if(!d)return FALSE;
+    if(auto themed=pictureThemeMessage(wnd,msg,wp,lp))return themed;
+    if(msg!=WM_COMMAND)return FALSE;
     switch(LOWORD(wp)){
     case 417:if(d->canDraw){d->selection=417;EndDialog(wnd,417);}return TRUE;
     case 418:d->selection=418;EndDialog(wnd,418);return TRUE;
@@ -1140,7 +1252,7 @@ void beginnerGuideAction(HWND wnd,App& a){
     // Showing help does not advance or replace the picture.
     a.running=false;
     BeginnerGuideDialog guide{bool(FreshPictureDraft::begin(a.session))};
-    NativeAuthorTemplate t;t.dialog.cy=226;
+    NativeAuthorTemplate t;t.dialog.cy=198;
     const auto response=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,beginnerGuideProc,reinterpret_cast<LPARAM>(&guide));
     if(response!=guide.selection)return;
     if(response==417)pictureAction(wnd,a);
@@ -1866,7 +1978,7 @@ int beginnerGuideUiWitness(){
         if(!ck(std::any_of(l.btn.begin(),l.btn.end(),[](const Button& b){return b.action==Action::FreshPicture;}),"ordinary direct editor retained"))return 3;
     }
     auto checkDialog=[&](bool canDraw,int choice)->bool{
-        BeginnerGuideDialog d{canDraw};NativeAuthorTemplate t;t.dialog.cy=226;
+        BeginnerGuideDialog d{canDraw};NativeAuthorTemplate t;t.dialog.cy=198;
         HWND w=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,nullptr,beginnerGuideProc,reinterpret_cast<LPARAM>(&d));
         if(!ck(w&&!IsWindowVisible(w),"actual guide dialog remains hidden"))return false;
         auto finish=[&](bool result){if(IsWindow(w))DestroyWindow(w);return result;};
