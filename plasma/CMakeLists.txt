@@ -160,3 +160,8 @@ add_test(NAME siftworks-plasma-fresh-picture-authoring COMMAND siftworks-plasma-
 add_executable(siftworks-plasma-mixed-picture-oracle-qa qa/mixed_picture_oracle_qa.cpp)
 target_link_libraries(siftworks-plasma-mixed-picture-oracle-qa PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-mixed-picture-oracle COMMAND siftworks-plasma-mixed-picture-oracle-qa)
+
+# Independent integration between imported palette geometry and edge readout.
+add_executable(siftworks-plasma-clipboard-edge-qa qa/clipboard_edge_integration_qa.cpp)
+target_link_libraries(siftworks-plasma-clipboard-edge-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-clipboard-edge COMMAND siftworks-plasma-clipboard-edge-qa)
