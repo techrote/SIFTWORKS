@@ -138,3 +138,9 @@ add_executable(siftworks-plasma-picture-edit-observation-check tests/picture_edi
 target_link_libraries(siftworks-plasma-picture-edit-observation-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-picture-edit-observation COMMAND siftworks-plasma-picture-edit-observation-check)
 set_tests_properties(siftworks-plasma-picture-edit-observation PROPERTIES PASS_REGULAR_EXPRESSION "Fictional picture edit observation: [0-9]+ checks passed" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Fresh fictional picture motif clipboard; no live Session edit.
+add_executable(siftworks-plasma-fresh-motif-check tests/fresh_picture_motif_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-motif-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-motif COMMAND siftworks-plasma-fresh-motif-check)
+set_tests_properties(siftworks-plasma-fresh-motif PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture motif PASS" FAIL_REGULAR_EXPRESSION "FAIL:")

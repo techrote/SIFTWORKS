@@ -410,3 +410,18 @@ g++ -std=c++20 -O2 -Wall -Wextra -Werror -Wno-error=unused-variable -Iplasma pla
 ```
 
 Engine handoff: offer this as optional fresh drawing toolbar or modal, with visible shape, colour, filter, mirror and preview/confirm; use pixel-relative integer bounds only. Present net modified coordinates and source-match refusal, and retain existing canonical reference save/reopen as authority. Do not apply a preview to a changing living Lab or imply physical units or material optimization. Useful next: a small real app-owned fresh authoring UI for these controls, then separately qualify native cancel/confirm and old-source rejection. No repeating paired picture or segmentation census.
+
+## 1 January 2027 00:04 UTC — Fresh fictional motif clipboard
+
+Exact combined draft #3 base `4513d8280509cd3e62ea2d7675d5cbbb20fce729`. Extends the existing fresh picture stencil workflow with one useful independent authoring primitive: preview and explicitly accept a rectangular motif copied from the same original palette picture to a second marked location, with horizontal reflection before optional quarter-turn rotation, and three clearly distinct paste rules (replace all, skip empty source, protect occupied destination). This is ordinary raster-image clipboard behavior inspired by conventional rectangular image selections, not a physical process law, sample metrology, process recipe, simulated material mass transfer or equipment operation. Bounds must be exact rather than clipped; reflection and turns never interpolate. The immutable reference is authoritative even where selected rectangles overlap, so there is no smeared self-copy. A full source equality check refuses stale acceptance. Any severity plane is refused instead of silently discarding aligned data. This helper never mutates a live Session or invents material-event history, and preserves existing picture editing code unchanged.
+
+New direct Linux GCC C++20 native CPU witness `Virtual fresh picture motif PASS 477 checks, gallery changed 15 coordinates.` Explicit asymmetric 3x2 chart expected results for all eight rotation/mirror combinations; transformed footprint dimension, per-cell equality, unchanged exterior, overlapping source/destination, transparent and occupied destination controls, malformed/out-of-bound/overflow/invalid enum and severity refusal, stale whole-picture refusal, maximum 512x512 no-op. An actual existing layer gallery picture gains 15 changed coordinates with an independent authored motif, imports through canonical Lab/Session, initially has zero artificial activity, executes one ordinary toy action with conserved ledger and byte-identical continuation after save/reopen, and reset retains the authored picture. Test registered in process CMake (direct native execution here; CMake unavailable). Only the previously known nanogrowth unused-variable warning. No app/model/QA, Win32, GUI, GPU, physical or equipment claim.
+
+Reproduce:
+
+```sh
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -Wno-error=unused-variable -Iplasma plasma/model/lab.cpp plasma/processes/*.cpp plasma/examples/*.cpp plasma/processes/tests/fresh_picture_motif_witness.cpp -o sift-fresh-motif
+./sift-fresh-motif
+```
+
+Engine handoff: optional source/destination picture selection and a rotated/mirrored ghost preview, explicit replace/skip/protect policy, read-only considered/skipped/unchanged/changed counts and exact source match, then fresh-reference confirmation through the existing application-owned session and history guards. Do not write live sample or extend persisted process schema. Keep this as fictional picture authoring, not a fabrication geometry import or optimization.
