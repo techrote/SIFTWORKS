@@ -209,3 +209,9 @@ add_executable(siftworks-plasma-picture-motif-search-check tests/picture_motif_s
 target_link_libraries(siftworks-plasma-picture-motif-search-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-picture-motif-search COMMAND siftworks-plasma-picture-motif-search-check)
 set_tests_properties(siftworks-plasma-picture-motif-search PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture motif search PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Reframe fresh fictional palette canvas; explicit occupied crop protection.
+add_executable(siftworks-plasma-fresh-picture-canvas-check tests/fresh_picture_canvas_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-picture-canvas-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-picture-canvas COMMAND siftworks-plasma-fresh-picture-canvas-check)
+set_tests_properties(siftworks-plasma-fresh-picture-canvas PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture canvas PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
