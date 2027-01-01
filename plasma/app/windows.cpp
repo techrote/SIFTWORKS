@@ -14,6 +14,7 @@
 #include "app/region_layout.hpp"
 #include "app/readout_cache.hpp"
 #include "app/film_patch_inspection.hpp"
+#include "app/picture_edge_inspection.hpp"
 #include "app/paired_picture_inspection.hpp"
 #include "app/experiment_card.hpp"
 #include "app/coating_observation.hpp"
@@ -36,7 +37,7 @@ using namespace sift::plasma;
 using namespace sift::plasma::app;
 constexpr COLORREF bg=RGB(17,22,29), panel=RGB(32,40,50), edge=RGB(60,75,88), ink=RGB(231,240,246),
  muted=RGB(151,177,191), accent=RGB(51,179,178), active=RGB(37,118,123);
-enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures, FreshPicture };
+enum class Action { Run, Step, Reset, Save, Open, InP, Mesa, Sealed, SiCDamaged, SiCClean, SiCSealed, Trench, SealedTrench, Coating, NanoSeeded, NanoUnseeded, BeamSample, EditMask, RefEtch, ICP, RIE, PE, Film, PolishOrd, PolishSel, DRIE, Unprotected, Smooth, PECVD, ICPCVD, ALD, NanoCVD, IBE, IBD, Endpoint, DamageOverlay, FieldOff, FieldDome, FieldPlate, FieldCloud, FieldSpot, Checkpoint, Regions, Compare, Detail, ExportReport, LayoutWhole, LayoutThirds, LayoutBands, ExperimentCard, CoatingObservation, ActivityChronicle, CompareSaves, Sequence, Gallery, FilmPatches, PairedPictures, FreshPicture, PictureEdges };
 bool modeAction(Action a){return a>=Action::RefEtch&&a<=Action::IBD;}
 Mode selectedMode(Action a){return static_cast<Mode>(static_cast<unsigned>(a)-static_cast<unsigned>(Action::RefEtch));}
 bool layoutAction(Action a){return a>=Action::LayoutWhole&&a<=Action::LayoutBands;}
@@ -160,7 +161,7 @@ Layout layout(const App& a,int w,int h){
     x=20;y=100;add(117,Action::RefEtch,"Reference etch");add(133,Action::ICP,"Cobra ICP-RIE");
     add(123,Action::RIE,"Capacitive RIE");add(122,Action::PE,"Capacitive PE");add(112,Action::Film,"Reference film");add(116,Action::PolishOrd,"Ordinary SiC");add(128,Action::PolishSel,"Selective PPDE");add(102,Action::Endpoint,"+300 cells");add(96,Action::DamageOverlay,a.damageOverlay?"Damage on":"Damage off");
     x=20;y=132;add(110,Action::Trench,"Si trenches");add(110,Action::SealedTrench,"Si sealed");x+=16;add(128,Action::DRIE,"Cyclic DRIE");add(154,Action::Unprotected,"Unprotected etch");add(122,Action::Smooth,"Straight-ray");add(90,Action::Coating,"Coating");add(74,Action::PECVD,"PECVD");add(77,Action::ICPCVD,"ICPCVD");add(66,Action::ALD,"ALD");
-    x=20;y=164;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");add(125,Action::BeamSample,"Beam terrace");add(95,Action::IBE,"IBE removal");add(95,Action::IBD,"IBD transfer");add(142,Action::Sequence,"Virtual sequence");add(106,Action::Gallery,"Layer gallery");
+    x=20;y=164;add(150,Action::NanoSeeded,"Nano seeded sample");add(165,Action::NanoUnseeded,"Nano unseeded control");add(111,Action::NanoCVD,"NanoCVD");add(125,Action::BeamSample,"Beam terrace");add(95,Action::IBE,"IBE removal");add(95,Action::IBD,"IBD transfer");add(142,Action::Sequence,"Virtual sequence");add(106,Action::Gallery,"Layer gallery");add(78,Action::PictureEdges,"Edges [E]");
     x=20;y=196;add(72,Action::FieldOff,"Field off");add(60,Action::FieldDome,"Dome");add(60,Action::FieldPlate,"Plate");add(60,Action::FieldCloud,"Cloud");add(55,Action::FieldSpot,"Spot");add(118,Action::Checkpoint,"Freeze after etch");add(98,Action::Regions,"Edit regions");add(102,Action::Compare,a.compareEtched?"Show original":"Show etched");
     add(100,Action::Detail,"Next detail");add(106,Action::ExportReport,"Report CSV");add(112,Action::FilmPatches,a.filmPatches.enabled()?"Patches on":"Film patches");add(112,Action::FreshPicture,"Fresh picture");
     x=20;y=228;add(124,Action::LayoutWhole,"Use whole");add(126,Action::LayoutThirds,"Use thirds");add(142,Action::LayoutBands,"Use visible bands");add(138,Action::ExperimentCard,"Experiment card");add(166,Action::CoatingObservation,"Coating observation");add(142,Action::ActivityChronicle,"Activity chronicle");add(130,Action::CompareSaves,"Compare saves");add(106,Action::PairedPictures,a.pairedPictures.enabled()?"Pair on":"Pair motifs");
@@ -948,6 +949,33 @@ void sequenceAction(HWND wnd,App& a,int x,int y){
     MessageBoxA(wnd,info.c_str(),"Virtual sequence",MB_OK|MB_ICONINFORMATION);
     a.message=a.session.sequenceText();
 }
+struct EdgeDialog { std::string text; HWND report{}; };
+INT_PTR CALLBACK edgeProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
+    if(msg==WM_INITDIALOG){
+        auto* d=reinterpret_cast<EdgeDialog*>(lp);
+        SetWindowTextA(wnd,"Virtual picture edge census - read only");
+        authorControl(wnd,"STATIC","Original / committed live colour pairs. Scroll or select text to copy.",SS_LEFT,10,8,345,12,351);
+        std::string crlf;for(char c:d->text){if(c=='\n')crlf+='\r';crlf+=c;}
+        d->report=authorControl(wnd,"EDIT",crlf.c_str(),ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_HSCROLL|ES_AUTOVSCROLL|ES_AUTOHSCROLL|WS_TABSTOP,10,26,345,201,352);
+        if(d->report)SendMessageW(d->report,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(ANSI_FIXED_FONT)),TRUE);
+        const auto close=authorControl(wnd,"BUTTON","Close",BS_DEFPUSHBUTTON|WS_TABSTOP,289,234,66,19,IDOK);
+        if(!d->report||!close){EndDialog(wnd,IDCANCEL);return TRUE;}
+        SendMessageW(d->report,EM_SETSEL,0,0);
+        return TRUE;
+    }
+    if(msg==WM_CLOSE||(msg==WM_COMMAND&&(LOWORD(wp)==IDOK||LOWORD(wp)==IDCANCEL))){
+        EndDialog(wnd,IDOK);return TRUE;
+    }
+    return FALSE;
+}
+void pictureEdgesAction(HWND wnd,App& a){
+    a.running=false;
+    try{
+        EdgeDialog data{pictureEdgeText(a.session)};NativeAuthorTemplate t;t.dialog.cy=263;
+        DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,wnd,edgeProc,reinterpret_cast<LPARAM>(&data));
+        a.message="Picture edge census inspected; committed geometry and measurement windows unchanged.";
+    }catch(const std::exception& e){a.message=e.what();}
+}
 void coatingObservationAction(HWND wnd,App& a){
     a.running=false;
     try{const auto info=coatingObservationText(a.session);
@@ -1068,6 +1096,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
         if(p&(1LL<<30))return 0;
         if(w==VK_SPACE)a->apply(Action::Run);else if(w=='N')a->apply(Action::Step);else if(w=='R')a->apply(Action::Reset);
         else if(w=='P')a->apply(Action::FilmPatches);
+        else if(w=='E')pictureEdgesAction(wnd,*a);
         else if(w==VK_ESCAPE){a->running=false;if(a->session.sequence())a->session.pauseSequence();a->message="Paused.";}else return DefWindowProcW(wnd,msg,w,p);
         InvalidateRect(wnd,nullptr,FALSE);return 0;
     case WM_MOUSEWHEEL:{
@@ -1084,7 +1113,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM w,LPARAM p){
             a->chamberScroll=l.viewport.move(contains(l.chamberUp,x,y)?-80:80);
             InvalidateRect(wnd,nullptr,FALSE);return 0;
         }
-        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::FreshPicture)pictureAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::PairedPictures)pairedPicturesAction(wnd,*a);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
+        for(auto b:l.btn)if(contains(b.box,x,y)){if(b.action==Action::Sequence)sequenceAction(wnd,*a,x,y);else if(b.action==Action::Gallery)galleryAction(wnd,*a);else if(b.action==Action::FreshPicture)pictureAction(wnd,*a);else if(b.action==Action::ExperimentCard)experimentAction(wnd,*a,x,y);else if(b.action==Action::PictureEdges)pictureEdgesAction(wnd,*a);else if(b.action==Action::CoatingObservation)coatingObservationAction(wnd,*a);else if(b.action==Action::ActivityChronicle)activityChronicleAction(wnd,*a);else if(b.action==Action::CompareSaves)compareSavesAction(wnd,*a,x,y);else if(b.action==Action::PairedPictures)pairedPicturesAction(wnd,*a);else if(b.action==Action::Save||b.action==Action::Open)fileAction(wnd,*a,b.action==Action::Save);else if(b.action==Action::ExportReport)exportReport(wnd,*a);else if(layoutAction(b.action)){
             const auto layouts=processes::referenceLayouts(a->session.lab().reference());
             const auto* chosen=findLayout(layouts,layoutKind(b.action));
             if(!chosen)a->message="Layout unavailable for this reference; windows retained.";
@@ -1137,6 +1166,39 @@ bool capture(const App& a,const char* path){
 }
 // Bounded native control/layout witness. The modeless test dialogs omit
 // WS_VISIBLE and never receive human input. No foreground interaction.
+int pictureEdgesWitness(){
+    App a;a.session.sample(Sample::Coating);if(!a.session.select(Mode::ALD))return 101;
+    a.session.step();
+    if(!a.session.pendingSurface())return 102;
+    std::ostringstream before;a.session.save(before);
+    EdgeDialog data{pictureEdgeText(a.session)};NativeAuthorTemplate t;t.dialog.cy=263;
+    HWND w=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&t.dialog,nullptr,edgeProc,reinterpret_cast<LPARAM>(&data));
+    if(!w)return 103;
+    auto finish=[&](int c){DestroyWindow(w);return c;};
+    if(IsWindowVisible(w)||!data.report||!(GetWindowLongPtrW(data.report,GWL_STYLE)&ES_READONLY))return finish(104);
+    RECT client{};GetClientRect(w,&client);
+    for(int id:{351,352,IDOK}){
+        auto c=GetDlgItem(w,id);RECT r{};if(!c||!GetWindowRect(c,&r))return finish(105);
+        POINT x{r.left,r.top},y{r.right,r.bottom};ScreenToClient(w,&x);ScreenToClient(w,&y);
+        if(x.x<0||x.y<0||y.x>client.right||y.y>client.bottom)return finish(106);
+    }
+    std::string text(GetWindowTextLengthA(data.report)+1,'\0');
+    const auto n=GetWindowTextA(data.report,text.data(),int(text.size()));text.resize(n);
+    text.erase(std::remove(text.begin(),text.end(),'\r'),text.end());
+    std::ostringstream after;a.session.save(after);
+    if(text!=data.text||text.find("Pending surface: excluded")==std::string::npos||before.str()!=after.str())return finish(107);
+    const auto l=layout(a,1144,775);
+    const auto btn=std::find_if(l.btn.begin(),l.btn.end(),[](const Button& b){return b.action==Action::PictureEdges;});
+    if(btn==l.btn.end()||btn->box.right>1144)return finish(108);
+    for(const auto& b:l.btn){
+        if(b.action==Action::PictureEdges)continue;
+        RECT intersection{};
+        if(IntersectRect(&intersection,&b.box,&btn->box))return finish(109);
+    }
+    std::ofstream out("plasma-picture-edge-witness.txt");
+    out<<"Hidden native read-only edge dialog: controls fit; full pending-excluded report exact; live save unchanged; launch button fits and does not overlap.\n";
+    return finish(out?0:110);
+}
 int pictureBucketWitness(){
     Session s;const auto before=pictureSnapshot(s);
     auto draft=FreshPictureDraft::begin(s);if(!draft)return 61;
@@ -1394,6 +1456,7 @@ int witness(){
 
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){
+    if(std::wstring(command).find(L"--picture-edges-witness")!=std::wstring::npos)return pictureEdgesWitness();
     if(std::wstring(command).find(L"--picture-clipboard-witness")!=std::wstring::npos)return pictureClipboardWitness();
     if(std::wstring(command).find(L"--picture-bucket-witness")!=std::wstring::npos)return pictureBucketWitness();
     if(std::wstring(command).find(L"--authoring-witness")!=std::wstring::npos)return authoringWitness();

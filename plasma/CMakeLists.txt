@@ -165,3 +165,9 @@ add_test(NAME siftworks-plasma-mixed-picture-oracle COMMAND siftworks-plasma-mix
 add_executable(siftworks-plasma-clipboard-edge-qa qa/clipboard_edge_integration_qa.cpp)
 target_link_libraries(siftworks-plasma-clipboard-edge-qa PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-clipboard-edge COMMAND siftworks-plasma-clipboard-edge-qa)
+
+
+# Shared read-only canonical ordered picture pair presentation.
+add_executable(siftworks-plasma-picture-edge-ui-check host/picture_edge_ui_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-edge-ui-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-edge-ui COMMAND siftworks-plasma-picture-edge-ui-check)
