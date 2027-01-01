@@ -144,3 +144,8 @@ add_executable(siftworks-plasma-fresh-motif-check tests/fresh_picture_motif_witn
 target_link_libraries(siftworks-plasma-fresh-motif-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-fresh-motif COMMAND siftworks-plasma-fresh-motif-check)
 set_tests_properties(siftworks-plasma-fresh-motif PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture motif PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+# Fresh fictional picture bucket with explicit selection-boundary refusal.
+add_executable(siftworks-plasma-fresh-bucket-check tests/fresh_picture_bucket_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-bucket-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-bucket COMMAND siftworks-plasma-fresh-bucket-check)
+set_tests_properties(siftworks-plasma-fresh-bucket PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture bucket PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
