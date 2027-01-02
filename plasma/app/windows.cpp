@@ -685,7 +685,7 @@ void render(HDC dc,const App& a,int w,int h){
     const auto* pairs=a.pairedPictures.view(a.session);
     const bool changes=a.pictureChanges.view(a.session)!=nullptr;
     lineText(dc,box(l.current.left+10,l.current.top+5,width(l.current)-20,22),
-        "LIVE / step "+std::to_string(lab.tick())+(patches?" | "+std::to_string(patches->patches.size())+" Film patches"+(patches->pendingSurface?" | pending excluded":""): "")+(pairs?" | paired picture colours":"")+(changes?" | committed changes":""),ink);
+        "LIVE / step "+std::to_string(lab.tick())+(patches?" | "+std::to_string(patches->patches.size())+" Film patches"+(patches->pendingSurface?" | pending excluded":""): "")+(pairs?" | paired picture colours":"")+(changes?" | changes vs original":""),ink);
     pixels(dc,l.originalImage,reference,a.damageOverlay);pixels(dc,l.currentImage,lab.section(),a.damageOverlay,patches,selected?selected->id:0,pairs,changes?&a.pictureChanges:nullptr);
     for(auto r:a.session.regions())for(auto im:{l.originalImage,l.currentImage}){
         const int x=im.left+r.begin*width(im)/reference.width;
@@ -720,7 +720,7 @@ void render(HDC dc,const App& a,int w,int h){
       std::string(shortName(mode))+" | stock left: etch "+std::to_string(lab.etchRemaining())+"    film "+std::to_string(lab.filmRemaining())+
       "    | ledger "+(cached.balanced?std::string("BALANCED"):std::string("ERROR")),ink);
     lineText(dc,box(r.left+12,r.top+27,width(r)-24,21),
-      "Modeled cell ledger: removed "+std::to_string(ld.acceptedEtch)+"    deposited "+std::to_string(ld.acceptedFilm)+
+      "Cumulative trial ledger (from original): removed "+std::to_string(ld.acceptedEtch)+"    deposited "+std::to_string(ld.acceptedFilm)+
       "    | escaped "+std::to_string(ld.escaped)+"    blocked "+std::to_string(ld.blocked)+"    rejected "+std::to_string(ld.rejected),ink);
     if(!lab.reference().damage.empty()){
       lineText(dc,box(r.left+12,r.top+49,width(r)-24,21),
@@ -735,7 +735,7 @@ void render(HDC dc,const App& a,int w,int h){
         std::string("Committed film patches: ")+std::to_string(patches->patches.size())+" | click live Film to select.")+
         (patches->pendingSurface?" Pending excluded.":" Committed picture only.");
     if(pairs)info=PairedPictureInspection::summary(*pairs);
-    if(changes)info=a.pictureChanges.summary();
+    if(changes)info="Original -> live | "+a.pictureChanges.summary();
     for(int j=0;j<2;j++){
         const auto im=j?l.currentImage:l.originalImage;const auto& sec=j?lab.section():reference;
         if(contains(im,a.mouseX,a.mouseY)){
@@ -743,7 +743,10 @@ void render(HDC dc,const App& a,int w,int h){
             info=std::string(j?"Live":showEtched?"Frozen after etch":"Reference")+" cell ("+std::to_string(xx)+","+std::to_string(yy)+"): "+matName(sec.at(xx,yy));
             if(!sec.damage.empty())info+=" | stored damage "+std::to_string(sec.damageAt(xx,yy));
             if(!j&&a.editMask)info+=" | click to toggle mask at this column";
-            if(j&&changes)info=a.pictureChanges.detail(lab.reference(),lab.section(),xx,yy);
+            if(j&&changes){
+                info=a.pictureChanges.detail(lab.reference(),lab.section(),xx,yy);
+                if(info.rfind("Original -> live",0)!=0)info="Original -> live | "+info;
+            }
             if(j&&pairs){
                 if(auto coord=PairedPictureInspection::coordinateAt(*pairs,xx,yy))info=PairedPictureInspection::detail(*pairs,*coord);
                 else info+=" | outside paired windows";
@@ -1547,7 +1550,7 @@ INT_PTR CALLBACK scientificGuideProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         pictureThemeControl(wnd,"STATIC","MODEL SCOPE",SS_LEFT,10,7,345,13,510);
         pictureThemeControl(wnd,"STATIC","This is a qualitative two-dimensional material lattice, not a calibrated equipment or chemistry predictor. Colours identify material categories, not measured images.",SS_LEFT,10,24,345,32,511);
         pictureThemeControl(wnd,"STATIC","REFERENCE AND CURRENT CROSS-SECTIONS",SS_LEFT,10,61,345,13,512);
-        pictureThemeControl(wnd,"STATIC","The reference is the initial or explicitly frozen state; current is the committed simulation state. The material key and hover identify the stored material at each lattice coordinate.",SS_LEFT,10,77,345,32,513);
+        pictureThemeControl(wnd,"STATIC","The left image shows the original or frozen checkpoint; current is committed state. Changes overlay and cumulative ledger always use the original, even when the left image is frozen.",SS_LEFT,10,77,345,32,513);
         pictureThemeControl(wnd,"STATIC","INTERPRETING DIAGNOSTICS",SS_LEFT,10,114,345,13,514);
         pictureThemeControl(wnd,"STATIC","Inputs are normalized model controls, not physical equipment setpoints. Distances and occupancy are in cells; ledger counts and stored damage indices are model quantities, not physical rates or calibrated measurements.",SS_LEFT,10,130,345,39,515);
         pictureThemeControl(wnd,"STATIC","SESSION AND MODEL LIMITS",SS_LEFT,10,174,345,13,516);
