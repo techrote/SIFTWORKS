@@ -1,0 +1,12 @@
+# Canonical fictional palette motif inspection — 2027-01-01
+
+Base: 5a09e49df4f041324c9919c32fa0b1a818ba7bd4. The previously qualified finite palette matcher is now reachable from ordinary console input and the native shell's explicit **Motif [J]** modal. Choose original tile and search rectangles in half-open integer cell coordinates, then optional zero-based page. The total census is complete, even on paged reports. Origins overlap, and Only-original/Only-current/Both are named lost/gained/both, without implying causation or physical identity. No process advice or real machine settings.
+
+Example: `motif-search 0 0 2 2 0 0 96 58 0` on the default illustrative picture. Use the specimen's actual dimensions; the command rejects malformed intervals, a tile larger than the search, budget overflow, negative/out-of-range pages or unwanted trailing tokens. Maximum 32 matching origins per page; the page header gives full union size, total pages and shown index interval. No implicit computation in paint or timer callbacks. Invalid modal requests replace stale display with refusal. Normal modal opening pauses interactive playback; no geometry, stock, measurement window or pending proposal edits are made by the query.
+
+## Exact scoped qualification
+
+- Cloud GCC C++20 native console witness: **33/33**, actual ordinary illustrative edit phases, independent ASCII-grid palette match oracle, full-census paging and invalid-input rejection. Original demonstration etch census (neither/lost/gained/both) 3835/0/22/1558; after coating 3857/533/0/1025; committed staged coating 2146/130/0/1180. Save bytes verified unchanged; open pending proposal excluded from inspection.
+- Existing affected Picture Changes console witness: **27/27**; original and clipped totals 12/382/35 and 1/31/5.
+- DevRig MSVC x64 C++20 native hidden Win32 dialog: **87/87**, actual pending/committed state, explicit input and page, refusals and compact layout. Neighboring existing Column dialog: **87/87** (including new launch button non-overlap). Exact Win32 executable SHA-256 `f6f4457bbff1f09eced80d25efc23d10a7efea14a60ee99c8286cc2004d44238`.
+- No foreground interactive test, no GPU use. CMake is absent on CloudPC; the new test registration was added but CTest was not executed. Native executables and witnesses were directly built/run, not simulated. These are educational virtual state observations, not real equipment control or validated manufacturing simulation.

@@ -15,7 +15,7 @@ struct CoatingObservation {
     std::vector<processes::WorkflowReadout> regions;
 };
 inline bool coatingExample(const Section& reference){
-    return editedMesaGeometry(reference)||exactReferenceGeometry(reference,coatingTopography());
+    return recognizeGallery(reference).has_value()||editedMesaGeometry(reference)||exactReferenceGeometry(reference,coatingTopography());
 }
 inline std::optional<CoatingObservation> observeCoating(const app::Session& session){
     using H=CoatingHistory;

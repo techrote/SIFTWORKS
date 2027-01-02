@@ -7,13 +7,17 @@
 
 namespace sift::plasma::app {
 inline constexpr unsigned allWorkflowMaterials=0, workflowDamage=material_count;
-inline constexpr unsigned workflowDetailCount=workflowDamage+1;
+inline constexpr unsigned workflowRecess=workflowDamage+1, workflowVoid=workflowDamage+2;
+inline constexpr unsigned workflowAccess=workflowVoid+1, workflowClosure=workflowAccess+1;
+inline constexpr unsigned workflowDetailCount=workflowClosure+1;
 inline constexpr std::array<std::string_view,material_count> workflowMaterials{
     "Empty","InP","Protected mask","Film","SiC","GaN","AlGaN","Si"};
 inline constexpr std::array<std::string_view,4> severityLabels{"0","1-85","86-170","171-255"};
 inline constexpr std::array<std::string_view,3> directionLabels{"up","side","down"};
 inline std::string_view workflowDetailName(unsigned detail){
-    return detail==allWorkflowMaterials?"All materials":detail==workflowDamage?"Stored severity":workflowMaterials.at(detail);
+    return detail==allWorkflowMaterials?"All materials":detail==workflowDamage?"Stored severity":detail==workflowRecess?"Removed sites":
+        detail==workflowVoid?"Original void":detail==workflowAccess?"Top access":
+        detail==workflowClosure?"Access loss":workflowMaterials.at(detail);
 }
 inline std::string coverage(const processes::MaterialInterfaces& f){
     std::ostringstream o;
@@ -24,7 +28,21 @@ inline std::string coverage(const processes::MaterialInterfaces& f){
 inline std::string workflowLine(const processes::WorkflowReadout& r,unsigned detail){
     std::ostringstream o;
     o<<"["<<r.window.begin<<","<<r.window.end<<") "<<workflowDetailName(detail)<<" | ";
-    if(detail==workflowDamage){
+    if(detail==workflowRecess){
+        o<<"still empty "<<r.origins.removedStillEmpty<<" | refilled by film "<<r.origins.removedRefilled<<" cells";
+    }else if(detail==workflowVoid){
+        o<<"film open/enclosed "<<r.origins.originalOpenFilm<<"/"<<r.origins.originalEnclosedFilm
+         <<" | newly opened "<<r.origins.originalEnclosedOpened<<" | film there "<<r.origins.newlyOpenedFilm;
+    }else if(detail==workflowAccess){
+        const auto& v=r.voidAccess;
+        o<<"open/enclosed cells (before > prep > live) "<<v.beforeOpen<<"/"<<v.beforeEnclosed
+         <<" > "<<v.afterPrepOpen<<"/"<<v.afterPrepEnclosed<<" > "<<v.finalOpen<<"/"<<v.finalEnclosed;
+    }else if(detail==workflowClosure){
+        const auto& v=r.voidAccess;
+        o<<"filled open/enclosed "<<v.openFilled<<"/"<<v.enclosedFilled
+         <<" | still-empty newly closed "<<v.closedByCoating<<" (old open/reopened/new empty "
+         <<(v.closedByCoating-v.openedThenClosed-v.removedThenClosed)<<"/"<<v.openedThenClosed<<"/"<<v.removedThenClosed<<")";
+    }else if(detail==workflowDamage){
         const auto& s=r.severity;
         if(!s.measured){o<<"Severity unavailable: no aligned substrate plane";return o.str();}
         processes::MaterialInterfaces f{};
@@ -61,6 +79,21 @@ inline void writeWorkflowReport(const Session& s,std::ostream& out){
         region("new_film_cells",r.newFilm);region("inaccessible_film_cells",r.unreachableFilm);
         region("columns_with_substrate",r.columnsWithSubstrate);region("deepest_removed_cell",r.deepestRemovedCell);
         region("severity_measured",r.severity.measured?1:0);
+        region("removed_sites_still_empty",r.origins.removedStillEmpty);
+        region("removed_sites_refilled_by_film",r.origins.removedRefilled);
+        region("film_original_open_void",r.origins.originalOpenFilm);
+        region("film_original_enclosed_void",r.origins.originalEnclosedFilm);
+        region("original_enclosed_void_opened_by_removal",r.origins.originalEnclosedOpened);
+        region("film_newly_opened_original_void",r.origins.newlyOpenedFilm);
+        const auto& v=r.voidAccess;
+        region("void_before_open_cells",v.beforeOpen);region("void_before_enclosed_cells",v.beforeEnclosed);
+        region("void_prep_open_cells",v.afterPrepOpen);region("void_prep_enclosed_cells",v.afterPrepEnclosed);
+        region("void_live_open_cells",v.finalOpen);region("void_live_enclosed_cells",v.finalEnclosed);
+        region("void_open_filled_cells",v.openFilled);region("void_enclosed_filled_cells",v.enclosedFilled);
+        region("void_still_empty_newly_closed_cells",v.closedByCoating);
+        region("void_old_open_newly_closed_cells",v.closedByCoating-v.openedThenClosed-v.removedThenClosed);
+        region("void_reopened_then_closed_cells",v.openedThenClosed);
+        region("void_newly_emptied_then_closed_cells",v.removedThenClosed);
         for(unsigned m=0;m<material_count;++m){
             auto label=workflowMaterials[m];
             emit("material",m,label,"removed_cells","none",r.removed[m]);

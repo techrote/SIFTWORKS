@@ -51,6 +51,8 @@ std::vector<WorkflowReadout> measureWorkflow(const Section& before,
             throw std::invalid_argument("workflow changed retained severity");
     }
     const auto accessible=openFromTop(etched);
+    const auto originalAccess=openFromTop(before);
+    const auto finalAccess=openFromTop(coated);
     std::vector<WorkflowReadout> result;result.reserve(windows.size());
     for(const auto& w:windows){
         WorkflowReadout r;r.window=w;r.severity.measured=!before.damage.empty();
@@ -60,6 +62,24 @@ std::vector<WorkflowReadout> measureWorkflow(const Section& before,
                 const auto j=std::size_t(y)*before.width+x;
                 const auto a=before.cells[j],b=etched.cells[j],c=coated.cells[j];
                 ++r.present[id(c)];
+                auto& v=r.voidAccess;
+                if(a==Material::Empty){
+                    if(originalAccess[j])++v.beforeOpen;else ++v.beforeEnclosed;
+                }
+                if(b==Material::Empty){
+                    if(accessible[j])++v.afterPrepOpen;else ++v.afterPrepEnclosed;
+                    if(c==Material::Film){
+                        if(accessible[j])++v.openFilled;else ++v.enclosedFilled;
+                    }
+                }
+                if(c==Material::Empty){
+                    if(finalAccess[j])++v.finalOpen;else ++v.finalEnclosed;
+                    if(accessible[j]&&!finalAccess[j]){
+                        ++v.closedByCoating;
+                        if(a!=Material::Empty)++v.removedThenClosed;
+                        else if(!originalAccess[j])++v.openedThenClosed;
+                    }
+                }
                 const unsigned severity=r.severity.measured?before.damage[j]:0;
                 const unsigned bin=severity==0?0:1+(severity-1)/85;
                 if(r.severity.measured&&substrate(a)){
@@ -72,10 +92,21 @@ std::vector<WorkflowReadout> measureWorkflow(const Section& before,
                 }
                 if(substrate(a)&&first<0)first=y;
                 if(a!=b){
+                    if(c==Material::Film)++r.origins.removedRefilled;
+                    else ++r.origins.removedStillEmpty;
                     ++r.removed[id(a)];
                     if(substrate(a))r.deepestRemovedCell=std::max(r.deepestRemovedCell,unsigned(y-first+1));
                 }
+                if(a==Material::Empty&&!originalAccess[j]&&accessible[j])
+                    ++r.origins.originalEnclosedOpened;
                 if(b!=c){
+                    if(a==Material::Empty){
+                        if(originalAccess[j])++r.origins.originalOpenFilm;
+                        else {
+                            ++r.origins.originalEnclosedFilm;
+                            if(accessible[j])++r.origins.newlyOpenedFilm;
+                        }
+                    }
                     ++r.newFilm;if(!accessible[j])++r.unreachableFilm;
                 }
                 if(!substrate(b))continue;

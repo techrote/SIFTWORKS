@@ -6,7 +6,7 @@ namespace sift::plasma::examples {
 // A read-only catalogue of manual, dimensionless virtual observations.  It
 // supplies mode choices, not physical operating values, automatic actions,
 // sample replacement, measurement partitions or a saved process recipe.
-enum class ExperimentFamily { MaskedMesa, InPRidge, SiCPreparation };
+enum class ExperimentFamily { MaskedMesa, InPRidge, SiCPreparation, LayerGallery };
 enum class ExperimentStage { ChoosePreparation, ObserveRemoval, Bookmark, ChooseCoating, ObserveCoverage, ReviewExisting, Unavailable };
 struct ExperimentChoice {
     app::Mode preparation, coating;
@@ -37,6 +37,19 @@ inline bool editedMesaGeometry(const Section& a) {
 inline std::optional<ExperimentTemplate> experimentTemplate(const Section& ref) {
     using M=app::Mode;
     const std::vector<M> coat{M::ReferenceDeposit,M::PECVD,M::ICPCVD};
+    if(auto drawing=recognizeGallery(ref)){
+        // Report the authored cap states, never infer actual coverage from
+        // them. The centre contains the fixed enclosed comparison pocket.
+        const char* comparison=drawing->left.open?(drawing->right.open?
+            "Reference: both bays open; centre pocket enclosed. Compare actual retained interfaces in the three gallery regions.":
+            "Reference: left bay open, right bay capped; centre pocket enclosed. Compare actual retained interfaces in all three regions."):
+            (drawing->right.open?
+            "Reference: left bay capped, right bay open; centre pocket enclosed. Compare actual retained interfaces in all three regions.":
+            "Reference: both bays capped; centre pocket enclosed. Keep this as a no-access reference; inspect actual results.");
+        return ExperimentTemplate{ExperimentFamily::LayerGallery,"Layer gallery: stepped bays and enclosed control",
+            {M::ReferenceEtch,M::CobraICP,M::CapacitiveRIE,M::CapacitivePE},coat,{M::ReferenceEtch,M::ReferenceDeposit},
+            comparison,"layerGallery; geometry-exact edited reference; workflow_readout",!drawing->left.open&&!drawing->right.open};
+    }
     if(editedMesaGeometry(ref)){
         bool sealed=true;for(int x=0;x<ref.width;++x)sealed&=ref.at(x,17)==Material::Mask;
         return ExperimentTemplate{ExperimentFamily::MaskedMesa,"Masked mesa: removal and coverage",

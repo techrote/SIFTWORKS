@@ -116,3 +116,84 @@ add_test(NAME siftworks-plasma-coating-ui COMMAND siftworks-plasma-coating-ui-ch
 add_executable(siftworks-plasma-activity-ui-check host/activity_chronicle_ui_witness.cpp)
 target_link_libraries(siftworks-plasma-activity-ui-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-activity-ui COMMAND siftworks-plasma-activity-ui-check)
+
+# Authored two-stage virtual sequence uses the same canonical Session.
+add_executable(siftworks-plasma-sequence-check host/sequence_session_witness.cpp)
+target_link_libraries(siftworks-plasma-sequence-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-sequence-session COMMAND siftworks-plasma-sequence-check)
+
+add_executable(siftworks-plasma-sequence-passport-check host/sequence_passport_witness.cpp)
+target_link_libraries(siftworks-plasma-sequence-passport-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-sequence-passport COMMAND siftworks-plasma-sequence-passport-check)
+
+# Authoring editor uses canonical Session; independent boundary witness is
+# separately owned by QA and registered here alongside the editor checks.
+add_executable(siftworks-plasma-authoring-check host/virtual_authoring_witness.cpp)
+target_link_libraries(siftworks-plasma-authoring-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-authoring COMMAND siftworks-plasma-authoring-check)
+add_executable(siftworks-plasma-sequence-finite-stock-qa qa/sequence_finite_stock_qa.cpp)
+target_link_libraries(siftworks-plasma-sequence-finite-stock-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-sequence-finite-stock COMMAND siftworks-plasma-sequence-finite-stock-qa)
+
+# Display-only canonical readout caching: compare exact independent calculations
+# and persisted bytes across edits; the test reports only host readout timings.
+add_executable(siftworks-plasma-readout-cache-check host/readout_cache_witness.cpp)
+target_link_libraries(siftworks-plasma-readout-cache-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-readout-cache COMMAND siftworks-plasma-readout-cache-check)
+
+# Compact native chamber card scrolling uses the shared geometry contract.
+add_executable(siftworks-plasma-chamber-viewport-check host/chamber_viewport_witness.cpp)
+target_link_libraries(siftworks-plasma-chamber-viewport-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-chamber-viewport COMMAND siftworks-plasma-chamber-viewport-check)
+
+# Engine-owned read-only picture overlay and revision-scoped selection witness.
+add_executable(siftworks-plasma-film-inspection-check host/film_patch_inspection_witness.cpp)
+target_link_libraries(siftworks-plasma-film-inspection-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-film-inspection COMMAND siftworks-plasma-film-inspection-check)
+
+# Engine-owned explicit paired virtual picture inspection and coordinate witness.
+add_executable(siftworks-plasma-paired-inspection-check host/paired_picture_inspection_witness.cpp)
+target_link_libraries(siftworks-plasma-paired-inspection-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-paired-inspection COMMAND siftworks-plasma-paired-inspection-check)
+
+add_executable(siftworks-plasma-fresh-picture-authoring-check host/fresh_picture_authoring_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-picture-authoring-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-picture-authoring COMMAND siftworks-plasma-fresh-picture-authoring-check)
+
+# Independent fixed-seed palette-drawing differential and transaction QA.
+add_executable(siftworks-plasma-mixed-picture-oracle-qa qa/mixed_picture_oracle_qa.cpp)
+target_link_libraries(siftworks-plasma-mixed-picture-oracle-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-mixed-picture-oracle COMMAND siftworks-plasma-mixed-picture-oracle-qa)
+
+# Independent integration between imported palette geometry and edge readout.
+add_executable(siftworks-plasma-clipboard-edge-qa qa/clipboard_edge_integration_qa.cpp)
+target_link_libraries(siftworks-plasma-clipboard-edge-qa PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-clipboard-edge COMMAND siftworks-plasma-clipboard-edge-qa)
+
+
+# Shared read-only canonical ordered picture pair presentation.
+add_executable(siftworks-plasma-picture-edge-ui-check host/picture_edge_ui_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-edge-ui-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-edge-ui COMMAND siftworks-plasma-picture-edge-ui-check)
+
+# Actual portable console workflow; no Python dependency for the application.
+find_package(Python3 3.9 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    if(WIN32)
+        set(picture_changes_console_target siftworks-plasma-console)
+    else()
+        set(picture_changes_console_target siftworks-plasma)
+    endif()
+    add_test(NAME siftworks-plasma-picture-changes-console
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/host/picture_changes_console_witness.py"
+            "$<TARGET_FILE:${picture_changes_console_target}>")
+    add_test(NAME siftworks-plasma-picture-motif-origin-console
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/host/picture_motif_origin_console_witness.py"
+            "$<TARGET_FILE:${picture_changes_console_target}>")
+    add_test(NAME siftworks-plasma-picture-wrap-console
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/host/picture_wrap_console_witness.py"
+            "$<TARGET_FILE:${picture_changes_console_target}>")
+    add_test(NAME siftworks-plasma-picture-motif-console
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/host/picture_motif_console_witness.py"
+            "$<TARGET_FILE:${picture_changes_console_target}>")
+endif()

@@ -34,6 +34,10 @@ void ledgerProof(const Lab& l,const std::vector<WorkflowReadout>& r){
     for(const auto& row:r){
         for(unsigned m=0;m<material_count;++m){gone[m]+=row.removed[m];present[m]+=row.present[m];}
         newFilm+=row.newFilm;check(!row.unreachableFilm,"sealed film must not be silently credited");
+        const auto& o=row.origins;
+        check(o.removedStillEmpty+o.removedRefilled==total(row.removed),"partition removed sites");
+        check(o.removedRefilled+o.originalOpenFilm+o.originalEnclosedFilm==row.newFilm,"partition added film");
+        check(o.newlyOpenedFilm<=o.originalEnclosedOpened&&o.newlyOpenedFilm==o.originalEnclosedFilm,"film in formerly enclosed sites required opening");
         for(const auto& m:row.interfaces)for(const auto& f:m)check(f.coated<=f.exposed,"coverage denominator");
     }
     check(gone==l.ledger().removed,"regional removal census equals actual material ledger");
@@ -61,6 +65,19 @@ void artificialControls(){
     auto r=measureWorkflow(start,etched,coated,windows);
     check(r[0].unreachableFilm==1,"closed pocket not reachable");
     check(r[1].unreachableFilm==0,"open coating locations accessible");
+    check(r[0].origins==FilmOrigins{0,0,0,1,3,0},"injected sealed film distinct from newly opened lower pocket");
+    check(r[1].origins==FilmOrigins{0,1,1,0,2,0},"refill distinct from original open void");
+    // Remove the fictional solid beside a second enclosed void. The removal
+    // coordinate is outside the observation window, so a clipped flood fails.
+    Section original{5,4,"remote opening control",std::vector<Material>(20,Material::GaN)};
+    put(original,0,0,Material::Empty);put(original,0,1,Material::Empty);
+    put(original,2,1,Material::Empty);put(original,3,1,Material::Empty);
+    auto e=original;put(e,1,1,Material::Empty);
+    auto f=e;put(f,2,1,Material::Film);
+    auto pocket=measureWorkflow(original,e,f,std::array<FeatureWindow,1>{{{2,4}}});
+    check(pocket[0].origins==FilmOrigins{0,0,0,1,2,1}&&pocket[0].unreachableFilm==0,"whole-grid remote opening credit");
+    auto sealed=measureWorkflow(original,original,original,std::array<FeatureWindow,1>{{{2,4}}});
+    check(sealed[0].origins==FilmOrigins{},"sealed contrast with no removal or film");
     check(r[1].removed[id(Material::GaN)]==1 && r[1].deepestRemovedCell==1,"actual etched coordinate counted");
     check(r[0].interfaces[id(Material::AlGaN)][d(FaceDirection::Up)].exposed==0,"mask above retained layer not exposed");
     check(r[0].interfaces[id(Material::AlGaN)][d(FaceDirection::Side)]==FaceCoverage{1,1},"only true exposed orthogonal side face coated");
@@ -104,6 +121,18 @@ void compare(const Section& start,const std::array<FeatureWindow,2>& windows,std
     const auto a=measureWorkflow(start,etchCheckpoint,cycle.section(),windows);
     const auto b=measureWorkflow(start,etchCheckpoint,continuous.section(),windows);
     ledgerProof(cycle,a);ledgerProof(continuous,b);
+    auto sumOrigins=[](const std::vector<WorkflowReadout>& rows){
+        FilmOrigins o;
+        for(auto& r:rows){o.removedStillEmpty+=r.origins.removedStillEmpty;o.removedRefilled+=r.origins.removedRefilled;
+            o.originalOpenFilm+=r.origins.originalOpenFilm;o.originalEnclosedFilm+=r.origins.originalEnclosedFilm;}
+        return o;
+    };
+    auto oa=sumOrigins(a),ob=sumOrigins(b);
+    check(oa.removedRefilled>0&&ob.removedRefilled>0,"actual refill in both canonical arms");
+    check(oa.removedStillEmpty>0&&ob.removedStillEmpty>0,"actual retained recess in both arms");
+    std::cout<<"Grid origins matched film: refilled "<<oa.removedRefilled<<"/"<<ob.removedRefilled
+             <<" original open "<<oa.originalOpenFilm<<"/"<<ob.originalOpenFilm
+             <<" removed still empty "<<oa.removedStillEmpty<<"/"<<ob.removedStillEmpty<<"\n";
     check(cycle.section()!=continuous.section(),"different actual coated geometries");
     std::cout<<label<<" seed "<<seed<<" matched accepted Film "<<deposit.deposited
         <<" cyclic A/B emitted "<<tx.cycle().ledgerA().emitted<<"/"<<deposit.emitted
@@ -129,7 +158,11 @@ void compare(const Section& start,const std::array<FeatureWindow,2>& windows,std
     check(noSource.setControls(zero.controls),"select source-off control");
     check(noSource.step(zero.profile).emitted==0&&noSource.section()==etchCheckpoint,"source-off keeps real etched geometry");
     auto off=measureWorkflow(start,etchCheckpoint,noSource.section(),windows);
-    for(auto& r:off)for(auto& m:r.interfaces)for(auto f:m)check(f.coated==0,"zero source has no coated faces");
+    for(auto& r:off){
+        for(auto& m:r.interfaces)for(auto f:m)check(f.coated==0,"zero source has no coated faces");
+        check(r.origins.removedStillEmpty==total(r.removed)&&r.origins.removedRefilled==0&&
+              r.origins.originalOpenFilm==0&&r.origins.originalEnclosedFilm==0,"source off preserves all removed voids");
+    }
 }
 }
 int main(){

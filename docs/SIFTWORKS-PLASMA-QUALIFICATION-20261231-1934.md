@@ -1,0 +1,15 @@
+# SIFTWORKS independent QA — 2026-12-31 19:34 UTC
+
+Exact combined draft #3 `9a79c495c804fdf2b60bef29f18572ccb1941df8`, tree `3abf0a6e4ece67fbdcd9a06080195b55351ea5aa`. QA-only standalone `plasma/qa/film_patch_oracle_qa.cpp`. The recently added optional film-colour picture segmentation is a fictional grid visualization; its process-owned witness already checks hand-authored examples, actual committed canonical image and save/reopen. This independent audit deliberately does **not** repeat those process steps or use the production BFS as the oracle. No app, process, model, CMake or CI edits. No real operating parameters, recipes, hardware or wafer manufacturing interpretation.
+
+The independent disjoint-set oracle joins each east/south equal-colour edge once, with an earliest-pixel representative and a separate row-major component-ID assignment pass. It compares the complete production label plane and every patch's exact ID, pixel count, half-open bounds and same-coordinate reference-colour count. An independent ordered set assembles each window's global component IDs and direct local coordinate counts. This detects both false splits and false merges, unlike a local adjacency check alone. Reference perturbation confirms that the same current image's component identities and geometry do not depend on prior reference colouring. Gapped windows never truncate global segmentation.
+
+**Native GCC C++20 -O2, -Wall -Wextra -Werror: 790,783 assertions over 65,799 synthetic pictures and 1,578,087 picture coordinates passed.** This includes every one of the 65,536 possible 4×4 binary colour arrangements, 256 additional reference perturbation witnesses, minimum/maximum single-row and single-column and asymmetric shapes, two 512×512 synthetic extremes, and malformed/refused image/window cases. The maximum-size checkerboard produces exactly 131,072 orthogonally disconnected single-pixel components; a fully coloured maximum image produces one 262,144-pixel patch with 131,072 matching reference coordinates. Those are software image dimensions/counts, not simulated or real specimen measurements. Invalid enum, misaligned or impermissible severity plane, zero/oversize/reshaped dimensions, unrelated image, empty/reversed/negative/out-of-range/overlapping/unsorted/excess windows refuse. No actual Session, process transition, physical hardware, Windows application or modal interaction was executed. No render-cost or native Win32 claim; no new source defect found.
+
+Reproduction:
+```sh
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -Iplasma plasma/model/lab.cpp plasma/qa/film_patch_oracle_qa.cpp plasma/examples/mesa_fixture.cpp -o sift-film-oracle
+./sift-film-oracle
+```
+
+The process-owned library now has complete small-image connectivity coverage and legal maximum-size extremes. The next meaningful QA is actual optional overlay display/hit selection once engine integrates it (including clearing stale snapshot-local IDs), or the outstanding ordinary Win32/DPI changed paths on a qualified isolated host. No duplicated component census needed absent relevant implementation changes.

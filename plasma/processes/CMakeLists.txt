@@ -103,3 +103,134 @@ add_executable(siftworks-plasma-grid-void-check tests/grid_void_witness.cpp)
 target_link_libraries(siftworks-plasma-grid-void-check PRIVATE siftworks-plasma-processes)
 add_test(NAME siftworks-plasma-grid-void COMMAND siftworks-plasma-grid-void-check)
 set_tests_properties(siftworks-plasma-grid-void PROPERTIES PASS_REGULAR_EXPRESSION "Virtual grid void census PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Editable fictional layer gallery and actual canonical sequence checkpoints.
+add_executable(siftworks-plasma-layer-gallery-check tests/layer_gallery_witness.cpp)
+target_link_libraries(siftworks-plasma-layer-gallery-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-layer-gallery COMMAND siftworks-plasma-layer-gallery-check)
+set_tests_properties(siftworks-plasma-layer-gallery PROPERTIES PASS_REGULAR_EXPRESSION "Virtual layer gallery PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Authored gallery geometry recognition, persisted cards and actual access contrasts.
+add_executable(siftworks-plasma-gallery-cards-check tests/layer_gallery_cards_witness.cpp)
+target_link_libraries(siftworks-plasma-gallery-cards-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-gallery-cards COMMAND siftworks-plasma-gallery-cards-check)
+set_tests_properties(siftworks-plasma-gallery-cards PROPERTIES PASS_REGULAR_EXPRESSION "Virtual authored gallery observation PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Read-only virtual picture segmentation; IDs are snapshot-local, not material history.
+add_executable(siftworks-plasma-film-patch-check tests/film_patch_witness.cpp)
+target_link_libraries(siftworks-plasma-film-patch-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-film-patch COMMAND siftworks-plasma-film-patch-check)
+set_tests_properties(siftworks-plasma-film-patch PROPERTIES PASS_REGULAR_EXPRESSION "Virtual film patch picture PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Purely visual paired repeated-motif comparison, committed reference/current grid.
+add_executable(siftworks-plasma-paired-picture-check tests/paired_picture_witness.cpp)
+target_link_libraries(siftworks-plasma-paired-picture-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-paired-picture COMMAND siftworks-plasma-paired-picture-check)
+set_tests_properties(siftworks-plasma-paired-picture PROPERTIES PASS_REGULAR_EXPRESSION "Virtual paired picture PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Fresh fictional colour-picture stencil authoring; no runtime law or live edit.
+add_executable(siftworks-plasma-fresh-picture-check tests/fresh_picture_stencil_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-picture-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-picture COMMAND siftworks-plasma-fresh-picture-check)
+set_tests_properties(siftworks-plasma-fresh-picture PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture stencil PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+# Read-only fictional palette edit observation, not Session or process history.
+add_executable(siftworks-plasma-picture-edit-observation-check tests/picture_edit_observation_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-edit-observation-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-edit-observation COMMAND siftworks-plasma-picture-edit-observation-check)
+set_tests_properties(siftworks-plasma-picture-edit-observation PROPERTIES PASS_REGULAR_EXPRESSION "Fictional picture edit observation: [0-9]+ checks passed" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Fresh fictional picture motif clipboard; no live Session edit.
+add_executable(siftworks-plasma-fresh-motif-check tests/fresh_picture_motif_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-motif-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-motif COMMAND siftworks-plasma-fresh-motif-check)
+set_tests_properties(siftworks-plasma-fresh-motif PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture motif PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+# Fresh fictional picture bucket with explicit selection-boundary refusal.
+add_executable(siftworks-plasma-fresh-bucket-check tests/fresh_picture_bucket_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-bucket-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-bucket COMMAND siftworks-plasma-fresh-bucket-check)
+set_tests_properties(siftworks-plasma-fresh-bucket PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture bucket PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Portable fictional palette-picture clipboard; independent fresh drawing only.
+add_executable(siftworks-plasma-picture-clipboard-check tests/picture_clipboard_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-clipboard-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-clipboard COMMAND siftworks-plasma-picture-clipboard-check)
+set_tests_properties(siftworks-plasma-picture-clipboard PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture clipboard PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Picture edge pair census; read-only canonical geometry, no process interpretation.
+add_executable(siftworks-plasma-picture-edge-check tests/picture_edge_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-edge-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-edge COMMAND siftworks-plasma-picture-edge-check)
+set_tests_properties(siftworks-plasma-picture-edge PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture edge census PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Exact, read-only fictional colour-change overlay using deterministic rectangular runs.
+add_executable(siftworks-plasma-picture-change-check tests/picture_change_rectangles_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-change-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-change COMMAND siftworks-plasma-picture-change-check)
+set_tests_properties(siftworks-plasma-picture-change PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture change rectangles PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Connected net colour-change components; exact snapshot grouping, not history.
+add_executable(siftworks-plasma-picture-change-components-check tests/picture_change_components_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-change-components-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-change-components COMMAND siftworks-plasma-picture-change-components-check)
+set_tests_properties(siftworks-plasma-picture-change-components PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture change components PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Independent mixed-colour DSU oracle, reversal and maximum legal picture extent.
+add_executable(siftworks-plasma-picture-component-qa-check tests/picture_component_qa.cpp)
+target_link_libraries(siftworks-plasma-picture-component-qa-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-component-qa COMMAND siftworks-plasma-picture-component-qa-check)
+set_tests_properties(siftworks-plasma-picture-component-qa PROPERTIES PASS_REGULAR_EXPRESSION "Independent virtual connected-picture topology PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Explicit three-checkpoint fictional palette recurrence, not process history.
+add_executable(siftworks-plasma-picture-triptych-check tests/picture_triptych_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-triptych-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-triptych COMMAND siftworks-plasma-picture-triptych-check)
+set_tests_properties(siftworks-plasma-picture-triptych PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture triptych PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Three committed virtual pictures: coordinate access and closure census.
+add_executable(siftworks-plasma-workflow-void-access-check tests/workflow_void_access_witness.cpp)
+target_link_libraries(siftworks-plasma-workflow-void-access-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-workflow-void-access COMMAND siftworks-plasma-workflow-void-access-check)
+set_tests_properties(siftworks-plasma-workflow-void-access PROPERTIES PASS_REGULAR_EXPRESSION "Virtual workflow void access PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Exact coordinate links between two explicit fictional Film-colour snapshots.
+add_executable(siftworks-plasma-film-overlap-check tests/film_patch_overlap_witness.cpp)
+target_link_libraries(siftworks-plasma-film-overlap-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-film-overlap COMMAND siftworks-plasma-film-overlap-check)
+set_tests_properties(siftworks-plasma-film-overlap PROPERTIES PASS_REGULAR_EXPRESSION "Virtual film patch overlap PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Exact read-only vertical toy palette stack trace, selected absolute row bounds.
+add_executable(siftworks-plasma-picture-column-check tests/picture_column_trace_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-column-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-column COMMAND siftworks-plasma-picture-column-check)
+set_tests_properties(siftworks-plasma-picture-column PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture column trace PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Exact finite fictional palette motif search over explicit drawing bounds.
+add_executable(siftworks-plasma-picture-motif-search-check tests/picture_motif_search_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-motif-search-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-motif-search COMMAND siftworks-plasma-picture-motif-search-check)
+set_tests_properties(siftworks-plasma-picture-motif-search PROPERTIES PASS_REGULAR_EXPRESSION "Virtual picture motif search PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Reframe fresh fictional palette canvas; explicit occupied crop protection.
+add_executable(siftworks-plasma-fresh-picture-canvas-check tests/fresh_picture_canvas_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-picture-canvas-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-picture-canvas COMMAND siftworks-plasma-fresh-picture-canvas-check)
+set_tests_properties(siftworks-plasma-fresh-picture-canvas PROPERTIES PASS_REGULAR_EXPRESSION "Virtual fresh picture canvas PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Simultaneous fictional palette recolouring; reviewed fresh reference only.
+add_executable(siftworks-plasma-fresh-palette-check tests/fresh_palette_remap_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-palette-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-palette COMMAND siftworks-plasma-fresh-palette-check)
+set_tests_properties(siftworks-plasma-fresh-palette PROPERTIES PASS_REGULAR_EXPRESSION "Virtual palette remap PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Exchange two disjoint equal-size patches in a fictional palette picture.
+add_executable(siftworks-plasma-fresh-picture-exchange-check tests/fresh_picture_exchange_witness.cpp)
+target_link_libraries(siftworks-plasma-fresh-picture-exchange-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-fresh-picture-exchange COMMAND siftworks-plasma-fresh-picture-exchange-check)
+set_tests_properties(siftworks-plasma-fresh-picture-exchange PROPERTIES PASS_REGULAR_EXPRESSION "Fictional picture exchange PASS" FAIL_REGULAR_EXPRESSION "FAIL:")
+
+
+# Fictional selected rectangle cyclic picture shift, with no process changes.
+add_executable(siftworks-plasma-picture-wrap-check tests/fresh_picture_wrap_witness.cpp)
+target_link_libraries(siftworks-plasma-picture-wrap-check PRIVATE siftworks-plasma-processes)
+add_test(NAME siftworks-plasma-picture-wrap COMMAND siftworks-plasma-picture-wrap-check)
+set_tests_properties(siftworks-plasma-picture-wrap PROPERTIES PASS_REGULAR_EXPRESSION "Fictional picture wrapping PASS" FAIL_REGULAR_EXPRESSION "FAIL:")

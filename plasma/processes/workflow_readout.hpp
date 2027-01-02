@@ -25,6 +25,28 @@ struct SeverityCensus {
     std::array<MaterialInterfaces,4> faceBins{}; // by severity of retained substrate cell
     bool operator==(const SeverityCensus&) const=default;
 };
+// Coordinate provenance across the three exact grids; not a thickness or a
+// calibrated measure. Original access is classified across the entire grid.
+struct FilmOrigins {
+    std::uint64_t removedStillEmpty=0, removedRefilled=0;
+    std::uint64_t originalOpenFilm=0, originalEnclosedFilm=0;
+    std::uint64_t originalEnclosedOpened=0, newlyOpenedFilm=0;
+    bool operator==(const FilmOrigins&) const=default;
+};
+// Void-picture access across three committed snapshots. Orthogonal Empty
+// paths are labelled from the top image edge over the entire picture; windows
+// count coordinates but never clip connectivity. This is NOT physical porosity.
+struct VoidAccessCensus {
+    std::uint64_t beforeOpen=0, beforeEnclosed=0;
+    std::uint64_t afterPrepOpen=0, afterPrepEnclosed=0;
+    std::uint64_t finalOpen=0, finalEnclosed=0;
+    std::uint64_t openFilled=0, enclosedFilled=0;
+    // Empty coordinates that remained Empty but lost top access after coating.
+    std::uint64_t closedByCoating=0;
+    // Disjoint subcounts of closedByCoating; originally open is the remainder.
+    std::uint64_t openedThenClosed=0, removedThenClosed=0;
+    bool operator==(const VoidAccessCensus&) const=default;
+};
 struct WorkflowReadout {
     FeatureWindow window;
     Counts removed{}, present{};
@@ -34,6 +56,8 @@ struct WorkflowReadout {
     // Film cell can belong to a neighbouring region.
     std::array<MaterialInterfaces,material_count> interfaces{};
     SeverityCensus severity{};
+    FilmOrigins origins{};
+    VoidAccessCensus voidAccess{};
 };
 // Capture real before-etch, after-etch, after-coat checkpoints of one specimen.
 // Reject incompatible or non-monotone stages. The denominator is a retained

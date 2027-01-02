@@ -264,3 +264,28 @@ Reproduce from repository root:
 g++ -std=c++20 -O2 -I plasma plasma/app/console.cpp plasma/model/lab.cpp plasma/processes/*.cpp plasma/examples/*.cpp -o /tmp/sift-endpoint-partition-console
 python3 plasma/qa/endpoint_partition_cli_qa.py /tmp/sift-endpoint-partition-console
 ```
+
+### 2026-12-31 14:34 — post-merge numerical/readout scaling and interrupted virtual workflow QA
+
+Exact draft #3 `5cf530beead07746335c8561e13fb039e741214c`, tree `d3ecddc76a86837b63ee2606c94e01a482c03026`. Baseline #1 already merged and its ordinary Windows GUI independently exercised; do **not** repeat that work. New QA-owned `plasma/qa/workflow_cost_qa.cpp` is a standalone native C++20 witness exercising the existing canonical Session, Lab, virtual field projection and three-stage report. No app, engine, process, CI or CMake edits. Do not interpret these arbitrary synthetic drawing grids, default game weights or numbers as real physical processes, operating parameters, calibration or equipment performance.
+
+Four scaled software grids (not new shipped specimen fixtures) were loaded through the native legacy-model import. Each used the same virtual seed and model-default weights, an aligned stored-severity plane, a patterned mask and editable complete three-window layout. The disk resolution also varies; counts below distinguish the section from disk sites. Check actual emitted/removed/deposited state, partition totals against a separate direct cell census, retained substrate severity, protected mask, projected field conservation, normal frozen removal refusal, impossible overlap refusal, independent save/reopen after half the coating turns, and matched dark-field no-change controls. **9,100 assertions passed twice**, identical non-timing state metrics across both runs. Exact resumed and final serialized bytes, including the midpoint and final snapshots, were preserved. There is no unified authored phase controller yet: this qualifies the current native sequence and prepares a reference for the engine lane's H/I state machine, not a future feature.
+
+Sample first run, cloud CPU, GCC 14.2.0 O2. Milliseconds, medians per operation (24 actual simulation steps pooled across removal/film, then 21 warmed repetitions of each read-only operation on unchanged final state); not a frame-time budget and not a performance gate:
+
+| Virtual drawing grid | Cells | Disk sites | Actual removed/film | Save bytes | Step | Diagnostics | Balance | Workflow report | Field rebuild/project | Save | Load |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 64×48 | 3,072 | 49 | 282/744 | 40,956 | 0.0089 | 0.0239 | 0.0116 | 0.0707 | 0.0021 | 0.4190 | 0.4220 |
+| 128×96 | 12,288 | 197 | 266/865 | 151,936 | 0.0115 | 0.0854 | 0.0401 | 0.2719 | 0.0065 | 1.2962 | 1.3040 |
+| 256×192 | 49,152 | 797 | 262/856 | 595,077 | 0.0171 | 0.3668 | 0.1513 | 1.1164 | 0.0291 | 5.9816 | 5.5413 |
+| 512×384 | 196,608 | 3,209 | 252/873 | 2,366,085 | 0.0286 | 1.4645 | 0.6280 | 4.5117 | 0.1100 | 23.9277 | 22.1729 |
+
+Largest-grid readout cost (diagnostics/balance/workflow) remained 1.4771/0.6607/4.8327 ms median on the second run; second step median 0.0278 ms. Largest first-run p95 values: step 0.0793, diagnostics 2.4597, balance 0.9068, report 5.3612, field 0.1941, save 27.6736 and load 25.3866 ms. These are independent operation timings, not additive percentiles. Host contention affects timing, no fixed-speed claim. The witness emits median/p95 for all four sizes and validates its own unchanged final state.
+
+**Useful H/I engineering direction:** at constant illustrative packet-work policy the readback loops scale close to linear in cell count while model step grows more slowly, so an expansive workflow UI may spend more time *deriving* views than taking the next toy simulation step. Existing Windows render invokes diagnostics, balance and (with a captured endpoint) workflow on paint. Cache per appropriate state identity rather than recomputing identical reports on cursor/orbit/idle repaint. Separate Lab state/revision, after-etch identity, measurement window list, current field and relevant view-selection context; a region edit can alter reporting without changing Lab revision, and a replacement/reopen/reset must not borrow prior cache. Field rebuild is already separate from the packet step. Measure actual raster/GDI separately in a later host-appropriate changed UI qualification; we did not exercise any Windows foreground or GPU in this wake. No source optimization proposed or applied on another lane's files; use this witness before/after any chosen cache and extend it to the upcoming phase state, persistent stage transitions and cancel/refusal.
+
+Reproduction (no external dependencies):
+```sh
+g++ -std=c++20 -O2 -I plasma plasma/qa/workflow_cost_qa.cpp plasma/model/lab.cpp plasma/processes/*.cpp plasma/examples/*.cpp -o /tmp/sift-workflow-cost-qa
+/tmp/sift-workflow-cost-qa
+```

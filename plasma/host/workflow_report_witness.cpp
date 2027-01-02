@@ -43,6 +43,34 @@ void verify(const Session& s,bool severity){
         check(region("new_film_cells")==r.newFilm&&region("inaccessible_film_cells")==r.unreachableFilm,"actual film census");
         check(region("columns_with_substrate")==r.columnsWithSubstrate&&region("deepest_removed_cell")==r.deepestRemovedCell,"region metrics");
         check(region("severity_measured")==unsigned(severity),"absent severity distinct");
+        const auto& o=r.origins;
+        check(region("removed_sites_still_empty")==o.removedStillEmpty&&
+              region("removed_sites_refilled_by_film")==o.removedRefilled,"removed coordinates report");
+        check(region("film_original_open_void")==o.originalOpenFilm&&
+              region("film_original_enclosed_void")==o.originalEnclosedFilm,"original void film report");
+        check(region("original_enclosed_void_opened_by_removal")==o.originalEnclosedOpened&&
+              region("film_newly_opened_original_void")==o.newlyOpenedFilm,"newly opened coordinates report");
+        check(workflowLine(r,workflowRecess).find("refilled by film "+std::to_string(o.removedRefilled))!=std::string::npos,
+              "shared removed coordinates display");
+        check(workflowLine(r,workflowVoid).find("film there "+std::to_string(o.newlyOpenedFilm))!=std::string::npos,
+              "shared newly opened display");
+        const auto& v=r.voidAccess;
+        check(region("void_before_open_cells")==v.beforeOpen&&region("void_before_enclosed_cells")==v.beforeEnclosed,"before access");
+        check(region("void_prep_open_cells")==v.afterPrepOpen&&region("void_prep_enclosed_cells")==v.afterPrepEnclosed,"preparation access");
+        check(region("void_live_open_cells")==v.finalOpen&&region("void_live_enclosed_cells")==v.finalEnclosed,"live access");
+        check(region("void_open_filled_cells")==v.openFilled&&region("void_enclosed_filled_cells")==v.enclosedFilled,"filled access");
+        check(region("void_still_empty_newly_closed_cells")==v.closedByCoating,"still Empty closure");
+        check(region("void_old_open_newly_closed_cells")==v.closedByCoating-v.openedThenClosed-v.removedThenClosed&&
+              region("void_reopened_then_closed_cells")==v.openedThenClosed&&
+              region("void_newly_emptied_then_closed_cells")==v.removedThenClosed,"closure origins");
+        auto visit=workflowLine(r,workflowAccess),closure=workflowLine(r,workflowClosure);
+        check(visit.find("open/enclosed cells (before > prep > live) "+std::to_string(v.beforeOpen)+"/"+std::to_string(v.beforeEnclosed)
+            +" > "+std::to_string(v.afterPrepOpen)+"/"+std::to_string(v.afterPrepEnclosed)
+            +" > "+std::to_string(v.finalOpen)+"/"+std::to_string(v.finalEnclosed))!=std::string::npos,"exact access view");
+        check(closure.find("still-empty newly closed "+std::to_string(v.closedByCoating))!=std::string::npos&&
+              closure.find("old open/reopened/new empty "+std::to_string(v.closedByCoating-v.openedThenClosed-v.removedThenClosed)+
+                "/"+std::to_string(v.openedThenClosed)+"/"+std::to_string(v.removedThenClosed))!=std::string::npos,"exact closure view");
+        check(v.afterPrepOpen==v.finalOpen+v.openFilled+v.closedByCoating,"access partition invariant");
         for(unsigned m=0;m<material_count;++m){
             auto removed=value("material",m,"removed_cells"),present=value("material",m,"live_cells");
             check(removed==r.removed[m]&&present==r.present[m],"material row parity");
@@ -77,6 +105,20 @@ void verify(const Session& s,bool severity){
     bool legacy=true;std::istringstream in(saved);auto resumed=Session::load(in,legacy);
     check(!legacy&&bytes(resumed)==saved&&report(resumed)==csv,"exact report after reopen");
 }
+void gallery(){
+    Session s;check(s.authorGallery(examples::GalleryDrawing{{5,3,3,true},{7,4,4,false}}),"author virtual gallery");
+    for(int i=0;i<4;++i)s.step();
+    check(s.captureAfterEtch(),"gallery checkpoint");
+    verify(s,false);
+    for(const auto& r:s.workflow())check(!r.voidAccess.closedByCoating&&!r.voidAccess.openFilled&&!r.voidAccess.enclosedFilled,"no-coat closure zero");
+    check(s.select(Mode::ReferenceDeposit),"reference film");
+    for(int i=0;i<12;++i)s.step();
+    std::uint64_t closed=0,film=0;
+    for(const auto& r:s.workflow()){closed+=r.voidAccess.closedByCoating;film+=r.newFilm;}
+    check(closed>0&&film==s.lab().ledger().acceptedFilm&&s.lab().balanced(),"actual gallery closure and inventory");
+    verify(s,false);
+    std::cout<<"Virtual gallery removed/film/still-Empty newly closed "<<s.lab().ledger().acceptedEtch<<"/"<<film<<"/"<<closed<<"\n";
+}
 void trial(Sample sample,bool severity){
     Session s;s.sample(sample);
     if(severity){check(s.select(Mode::PolishSelective),"select polish");check(s.runPolishEndpoint(300).reached,"matched specimen prep");}
@@ -96,6 +138,6 @@ int main(){try{
     Session fresh;std::ostringstream none;bool refused=false;
     try{writeWorkflowReport(fresh,none);}catch(const std::logic_error&){refused=true;}
     check(refused&&none.str().empty(),"must freeze before report");
-    trial(Sample::InP,false);trial(Sample::SealedMesa,false);trial(Sample::SiCDamaged,true);
+    trial(Sample::InP,false);trial(Sample::SealedMesa,false);trial(Sample::SiCDamaged,true);gallery();
     std::cout<<"Workflow report PASS "<<checks<<" checks (dimensionless grid observations).\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
